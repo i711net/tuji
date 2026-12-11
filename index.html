@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>沙暴突击 · 复古3D射击</title>
+<meta name="claude:search" content="沙暴突击是一款网页版复古伪3D第一人称射击游戏，用射线投射算法绘制沙漠古城的砂岩墙、铁门和出口。玩家用键盘鼠标或手机触屏移动、转向、开火，消灭机器人和无人机，拾取血包弹药，找到出口通关，共两关。类似90年代老式FPS的像素风格。">
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#game{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,160vh);height:min(62.5vw,100vh);background:#000}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+#cross{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none}
+#cross:before,#cross:after{content:"";position:absolute;background:rgba(255,255,255,.85)}
+#cross:before{left:6px;top:0;width:2px;height:14px}
+#cross:after{top:6px;left:0;height:2px;width:14px}
+#hud{position:absolute;left:0;right:0;bottom:0;display:flex;gap:4%;justify-content:center;padding:.6em 0;font-weight:800;font-size:clamp(12px,2.4vw,22px);text-shadow:0 2px 0 #000,0 0 6px #000;background:linear-gradient(transparent,rgba(0,0,0,.55));pointer-events:none}
+#hud b{color:#ffd15c}
+#hud .low{color:#ff5a4a}
+#toast{position:absolute;top:12%;left:0;right:0;text-align:center;font-weight:800;font-size:clamp(14px,3vw,28px);text-shadow:0 2px 0 #000;pointer-events:none;opacity:0;transition:opacity .3s}
+#flash{position:absolute;inset:0;pointer-events:none;opacity:0}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at center,rgba(60,35,10,.82),rgba(0,0,0,.94));padding:1em;box-sizing:border-box}
+.screen h1{margin:0 0 .2em;font-size:clamp(28px,7vw,64px);letter-spacing:.08em;color:#ffcf6a;text-shadow:0 4px 0 #6b3a12,0 0 30px rgba(255,160,40,.5)}
+.screen p{margin:.3em 0;color:#f1dcb8;font-size:clamp(12px,2.2vw,18px);line-height:1.6}
+.screen .keys{opacity:.85;font-size:clamp(11px,1.8vw,15px)}
+.btn{margin-top:1em;padding:.6em 2.2em;font-size:clamp(16px,3vw,24px);font-weight:800;color:#2b1405;background:#ffcf6a;border:0;border-radius:10px;cursor:pointer;box-shadow:0 5px 0 #a8641c}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #a8641c}
+.hidden{display:none!important}
+#touch{position:absolute;inset:0;pointer-events:none}
+#stick{position:absolute;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);display:none}
+#knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(255,255,255,.45)}
+#fire{position:absolute;right:5%;bottom:18%;width:min(20vw,110px);height:min(20vw,110px);border-radius:50%;background:rgba(255,80,50,.55);border:3px solid rgba(255,255,255,.6);font-weight:900;font-size:clamp(14px,3vw,22px);color:#fff;display:flex;align-items:center;justify-content:center;pointer-events:auto}
+#hint{position:absolute;left:3%;bottom:18%;font-size:12px;opacity:.6;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="c" width="320" height="200"></canvas>
+  <div id="flash"></div>
+  <div id="cross"></div>
+  <div id="toast"></div>
+  <div id="hud">
+    <span>生命 <b id="hp">100</b></span>
+    <span>弹药 <b id="ammo">30</b></span>
+    <span>击杀 <b id="kills">0/0</b></span>
+    <span>第 <b id="lvl">1</b> 关</span>
+  </div>
+  <div id="touch" class="hidden">
+    <div id="stick"><div id="knob"></div></div>
+    <div id="fire">开火</div>
+    <div id="hint">左半屏：移动　右半屏：拖动转向</div>
+  </div>
+  <div id="menu" class="screen">
+    <h1>沙暴突击</h1>
+    <p>沙漠古城被失控的机器人占领了。清理敌人，找到绿色的「出口」墙。</p>
+    <p class="keys">电脑：WASD 移动 · 鼠标转向 · 左键/空格 开火 · ←→ 也能转向 · M 小地图<br>手机：左半屏摇杆移动 · 右半屏拖动转向 · 右下角开火（建议横屏）<br>撞到铁门会自动打开</p>
+    <button class="btn" id="startBtn">开始游戏</button>
+  </div>
+  <div id="endScreen" class="screen hidden">
+    <h1 id="endTitle">关卡完成</h1>
+    <p id="endText"></p>
+    <button class="btn" id="endBtn">继续</button>
+  </div>
+</div>
+<script>
+"use strict";
+// ================= 基础 =================
+const W = 320, H = 200, TS = 64;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const img = ctx.createImageData(W, H);
+const buf = new Uint32Array(img.data.buffer);
+const zbuf = new Float32Array(W);
+const $ = id => document.getElementById(id);
+const rgba = (r, g, b) => (255 << 24) | (b << 16) | (g << 8) | r;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// 用 2D 画布画一张 64x64 贴图，转成像素数组
+function makeTex(draw) {
+  const c = document.createElement('canvas'); c.width = c.height = TS;
+  const g = c.getContext('2d'); draw(g);
+  return new Uint32Array(g.getImageData(0, 0, TS, TS).data.buffer.slice(0));
+}
+function noise(g, n, alpha) {
+  for (let i = 0; i < n; i++) {
+    const v = Math.random() < .5 ? 0 : 255;
+    g.fillStyle = `rgba(${v},${v},${v},${alpha * Math.random()})`;
+    g.fillRect(Math.random() * TS | 0, Math.random() * TS | 0, 1, 1);
+  }
+}
+
+// ================= 墙面贴图 =================
+const WALL = [];
+WALL[1] = makeTex(g => { // 砂岩块
+  g.fillStyle = '#c99a5b'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#8a6234';
+  for (let r = 0; r < 4; r++) {
+    g.fillRect(0, r * 16, 64, 2);
+    const off = r % 2 ? 0 : 16;
+    for (let x = off; x < 64; x += 32) g.fillRect(x, r * 16, 2, 16);
+  }
+  noise(g, 900, .25);
+});
+WALL[2] = makeTex(g => { // 红土砖
+  g.fillStyle = '#a5543a'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#5e2c1c';
+  for (let r = 0; r < 8; r++) {
+    g.fillRect(0, r * 8, 64, 1);
+    const off = r % 2 ? 0 : 8;
+    for (let x = off; x < 64; x += 16) g.fillRect(x, r * 8, 1, 8);
+  }
+  noise(g, 700, .3);
+});
+WALL[3] = makeTex(g => { // 木箱
+  g.fillStyle = '#9b6a35'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#6b4520';
+  for (let y = 0; y < 64; y += 8) g.fillRect(0, y, 64, 1);
+  g.fillStyle = '#4e3014';
+  g.fillRect(0, 0, 64, 5); g.fillRect(0, 59, 64, 5); g.fillRect(0, 0, 5, 64); g.fillRect(59, 0, 5, 64);
+  g.strokeStyle = '#4e3014'; g.lineWidth = 6;
+  g.beginPath(); g.moveTo(4, 4); g.lineTo(60, 60); g.moveTo(60, 4); g.lineTo(4, 60); g.stroke();
+  noise(g, 400, .2);
+});
+WALL[4] = makeTex(g => { // 铁门
+  g.fillStyle = '#6f7479'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#555a5f'; for (let x = 4; x < 64; x += 10) g.fillRect(x, 0, 3, 64);
+  for (let x = 0; x < 64; x += 8) { g.fillStyle = (x / 8) % 2 ? '#222' : '#e8b417'; g.beginPath(); g.moveTo(x, 26); g.lineTo(x + 8, 26); g.lineTo(x + 4, 38); g.lineTo(x - 4, 38); g.fill(); }
+  g.fillStyle = '#cfd3d6'; g.fillRect(0, 0, 64, 3); g.fillRect(0, 61, 64, 3);
+  noise(g, 400, .2);
+});
+WALL[5] = makeTex(g => { // 出口
+  g.fillStyle = '#2f6b3a'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#1c4224'; g.fillRect(0, 0, 64, 4); g.fillRect(0, 60, 64, 4);
+  g.fillStyle = '#7dff8e'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center';
+  g.fillText('出口', 32, 28);
+  g.beginPath(); g.moveTo(18, 38); g.lineTo(40, 38); g.lineTo(40, 32); g.lineTo(50, 44); g.lineTo(40, 56); g.lineTo(40, 50); g.lineTo(18, 50); g.fill();
+});
+
+// ================= 精灵贴图（原创角色） =================
+function robot(frame) { // frame: 0/1 走, 2 开火, 3 受伤, 4 死亡
+  return makeTex(g => {
+    if (frame === 4) {
+      g.fillStyle = '#5a3a20'; g.fillRect(10, 54, 44, 8);
+      g.fillStyle = '#b5652b'; g.fillRect(14, 48, 20, 10); g.fillRect(38, 50, 12, 8);
+      g.fillStyle = '#333'; g.fillRect(28, 44, 10, 8);
+      g.fillStyle = '#ff3b2b'; g.fillRect(31, 47, 4, 2);
+      return;
+    }
+    const step = frame === 1 ? 3 : 0;
+    g.fillStyle = '#2d2d2d';
+    g.fillRect(20, 44 + step, 8, 20 - step); g.fillRect(36, 44 + (3 - step), 8, 20 - (3 - step));
+    g.fillStyle = '#b5652b'; g.fillRect(14, 22, 36, 24);
+    g.fillStyle = '#8a4a1c'; g.fillRect(14, 40, 36, 6);
+    g.fillStyle = '#e0a35c'; [[17, 25], [45, 25], [17, 36], [45, 36]].forEach(p => g.fillRect(p[0], p[1], 2, 2));
+    g.fillStyle = '#d9c49a'; g.fillRect(24, 28, 16, 8);
+    g.fillStyle = '#6b6f73'; g.fillRect(20, 8, 24, 15);
+    g.fillStyle = frame === 2 ? '#ffe36b' : '#ff3b2b'; g.fillRect(23, 12, 18, 5);
+    g.fillStyle = '#444'; g.fillRect(6, 26, 8, 6); g.fillRect(50, 26, 10, 6);
+    g.fillStyle = '#222'; g.fillRect(52, 30, 6, 12);
+    if (frame === 2) { g.fillStyle = '#fff2a0'; g.beginPath(); g.arc(55, 46, 7, 0, 7); g.fill(); g.fillStyle = '#ff9a1f'; g.beginPath(); g.arc(55, 46, 4, 0, 7); g.fill(); }
+    if (frame === 3) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,255,255,.65)'; g.fillRect(0, 0, 64, 64); }
+  });
+}
+function drone(frame) { // 0/1 飞行, 2 开火, 3 受伤, 4 死亡
+  return makeTex(g => {
+    if (frame === 4) {
+      g.fillStyle = '#4a4a4a'; g.fillRect(14, 56, 36, 6);
+      g.fillStyle = '#7a7f84'; g.fillRect(18, 52, 18, 6);
+      g.fillStyle = '#d0a25a'; g.fillRect(38, 54, 8, 4);
+      return;
+    }
+    const by = frame === 1 ? 2 : 0;
+    g.fillStyle = '#333'; g.fillRect(10, 8 + by, 16, 3); g.fillRect(38, 8 + by, 16, 3);
+    g.fillRect(17, 10 + by, 2, 6); g.fillRect(45, 10 + by, 2, 6);
+    g.fillStyle = '#7a7f84'; g.beginPath(); g.ellipse(32, 24 + by, 20, 9, 0, 0, 7); g.fill();
+    g.fillStyle = '#d0a25a'; g.fillRect(14, 22 + by, 36, 3);
+    g.fillStyle = '#222'; g.beginPath(); g.arc(32, 28 + by, 6, 0, 7); g.fill();
+    g.fillStyle = frame === 2 ? '#ffe36b' : '#ff3b2b'; g.beginPath(); g.arc(32, 28 + by, 3, 0, 7); g.fill();
+    if (frame === 2) { g.fillStyle = '#fff2a0'; g.beginPath(); g.arc(32, 40 + by, 5, 0, 7); g.fill(); }
+    if (frame === 3) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,255,255,.65)'; g.fillRect(0, 0, 64, 64); }
+  });
+}
+const SPR = {
+  robot: [0, 1, 2, 3, 4].map(robot),
+  drone: [0, 1, 2, 3, 4].map(drone),
+  health: makeTex(g => { g.fillStyle = '#eee'; g.fillRect(8, 20, 48, 40); g.fillStyle = '#bbb'; g.fillRect(8, 54, 48, 6); g.fillStyle = '#e02a2a'; g.fillRect(26, 26, 12, 28); g.fillRect(18, 34, 28, 12); }),
+  ammo: makeTex(g => { g.fillStyle = '#556b2f'; g.fillRect(6, 28, 52, 32); g.fillStyle = '#3c4d1f'; g.fillRect(6, 28, 52, 6); g.fillStyle = '#e8c547'; for (let x = 12; x < 54; x += 9) { g.fillRect(x, 14, 5, 16); g.fillStyle = '#b07a20'; g.fillRect(x, 12, 5, 4); g.fillStyle = '#e8c547'; } }),
+  cactus: makeTex(g => { g.fillStyle = '#3f7d3a'; g.fillRect(27, 10, 10, 54); g.fillRect(12, 26, 8, 18); g.fillRect(12, 40, 16, 6); g.fillRect(44, 18, 8, 18); g.fillRect(36, 32, 16, 6); g.fillStyle = '#2c5a28'; g.fillRect(30, 10, 2, 54); }),
+  barrel: makeTex(g => { g.fillStyle = '#3d6b8a'; g.fillRect(14, 8, 36, 56); g.fillStyle = '#2a4b61'; g.fillRect(14, 18, 36, 4); g.fillRect(14, 48, 36, 4); g.fillStyle = '#5c8fb2'; g.fillRect(18, 8, 4, 56); })
+};
+
+// ================= 关卡 =================
+// # 砂岩  B 砖墙  C 木箱  D 铁门  X 出口
+// P 玩家  e 机器人  d 无人机  h 血包  a 弹药  c 仙人掌  b 油桶
+const LEVELS = [
+{ name: '沙城外围', map: [
+"########################",
+"#P....#.......#........#",
+"#.....#..e....#...a....#",
+"#..c..D.......D....e...#",
+"#.....#.......#........#",
+"###D###..h....####D#####",
+"#.....#.......#........#",
+"#..e..####D####...d....#",
+"#.....#.......#........#",
+"#.a...#...e...#....e...#",
+"#.....#.......D........#",
+"##D####...b...#####D####",
+"#.....#..d....#........#",
+"#.e...#.......#..h..e..#",
+"#.....####D####........#",
+"#..h..#.......#........#",
+"#.....D...e...#####D####",
+"#.....#.......#........#",
+"###D###...a...#..e.....#",
+"#.....#.......#........#",
+"#..e..#.......D.....a..#",
+"#.....#..c....#........#",
+"#....h#.......#........X",
+"########################"]},
+{ name: '古城核心', map: [
+"BBBBBBBBBBBBBBBBBBBBBBBB",
+"B......B.....d.....B...B",
+"B..P...B...........D.a.B",
+"B......D....CC.....B...B",
+"B..b...B....CC..e..BBDBB",
+"BBBDBBBB...........B...B",
+"B......B..e....d...B.e.B",
+"B..e...BBBBBDBBBBBBB...B",
+"B......B...........B...B",
+"B...h..D..b.....b..D...B",
+"B......B...........BBDBB",
+"BBBDBBBB..e..e.....B...B",
+"B......BBBBBDBBBBBBB.h.B",
+"B.a....B...........B...B",
+"B...d..D...CC..CC..D.d.B",
+"B......B...CC..CC..B...B",
+"BBBDBBBB..e.....e..BBDBB",
+"B......B...........B...B",
+"B..e...B.....h.....B.e.B",
+"B......BBBBBDBBBBBBB...B",
+"B.h....D.....d.....D...B",
+"B..a...B..e.....a..B..eB",
+"B......B...........B...X",
+"BBBBBBBBBBBBBBBBBBBBBBBB"]}
+];
+const WALLCH = { '#': 1, 'B': 2, 'C': 3, 'D': 4, 'X': 5 };
+
+let map, MW, MH, ents, P, levelIdx = 0, totalEnemies = 0, kills = 0, levelTime = 0;
+let running = false, showMap = false;
+
+function loadLevel(i, keepStats) {
+  const L = LEVELS[i];
+  MH = L.map.length; MW = L.map[0].length;
+  map = []; ents = [];
+  const hp = keepStats && P ? P.hp : 100, ammo = keepStats && P ? P.ammo : 30;
+  for (let y = 0; y < MH; y++) {
+    map.push([]);
+    for (let x = 0; x < MW; x++) {
+      const ch = L.map[y][x];
+      map[y].push(WALLCH[ch] || 0);
+      const cx = x + .5, cy = y + .5;
+      if (ch === 'P') P = { x: cx, y: cy, a: 0, hp, ammo, cd: 0, kick: 0, bob: 0, flashT: 0 };
+      if (ch === 'e') ents.push({ kind: 'robot', x: cx, y: cy, hp: 60, speed: 1.3, cd: rand(1, 2), alert: false, fireT: 0, hurtT: 0, anim: 0, dead: false, enemy: true });
+      if (ch === 'd') ents.push({ kind: 'drone', x: cx, y: cy, hp: 35, speed: 2.2, cd: rand(.8, 1.6), alert: false, fireT: 0, hurtT: 0, anim: 0, dead: false, enemy: true });
+      if (ch === 'h') ents.push({ kind: 'health', x: cx, y: cy, scale: .45 });
+      if (ch === 'a') ents.push({ kind: 'ammo', x: cx, y: cy, scale: .45 });
+      if (ch === 'c') ents.push({ kind: 'cactus', x: cx, y: cy, scale: .9 });
+      if (ch === 'b') ents.push({ kind: 'barrel', x: cx, y: cy, scale: .6 });
+    }
+  }
+  // 朝向最开阔的方向
+  let best = 0, bestA = 0;
+  for (let k = 0; k < 4; k++) {
+    const a = k * Math.PI / 2; let d = 0;
+    while (d < 20 && !solid(P.x + Math.cos(a) * d, P.y + Math.sin(a) * d)) d += .5;
+    if (d > best) { best = d; bestA = a; }
+  }
+  P.a = bestA;
+  totalEnemies = ents.filter(e => e.enemy).length; kills = 0; levelTime = 0;
+  levelIdx = i;
+  toast(`第 ${i + 1} 关 · ${L.name}`);
+  updateHUD();
+}
+const tile = (x, y) => (x < 0 || y < 0 || x >= MW || y >= MH) ? 1 : map[y | 0][x | 0];
+const solid = (x, y) => tile(x, y) !== 0;
+
+// ================= 声音（合成） =================
+let AC = null;
+function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } if (AC && AC.state === 'suspended') AC.resume(); }
+function tone(f1, f2, dur, type, vol) {
+  if (!AC) return;
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur);
+}
+function noiseSnd(dur, vol, lp) {
+  if (!AC) return;
+  const n = AC.sampleRate * dur, b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  const s = AC.createBufferSource(), g = AC.createGain(), f = AC.createBiquadFilter();
+  f.type = 'lowpass'; f.frequency.value = lp; s.buffer = b; g.gain.value = vol;
+  s.connect(f).connect(g).connect(AC.destination); s.start();
+}
+const SND = {
+  shot: () => { noiseSnd(.25, .6, 1800); tone(180, 50, .15, 'square', .15); },
+  empty: () => tone(900, 700, .05, 'square', .08),
+  enemyShot: () => tone(700, 120, .2, 'sawtooth', .07),
+  hit: () => tone(300, 80, .12, 'square', .12),
+  die: () => { noiseSnd(.5, .4, 600); tone(200, 30, .5, 'sawtooth', .1); },
+  hurt: () => tone(160, 60, .2, 'triangle', .3),
+  pick: () => { tone(600, 600, .07, 'square', .08); setTimeout(() => tone(900, 900, .09, 'square', .08), 70); },
+  door: () => { noiseSnd(.4, .25, 300); tone(90, 60, .4, 'sine', .2); },
+  win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, f, .18, 'square', .1), i * 120))
+};
+
+// ================= UI =================
+let toastT = 0;
+function toast(s) { $('toast').textContent = s; $('toast').style.opacity = 1; toastT = 2.2; }
+function flash(color, a) { const f = $('flash'); f.style.transition = 'none'; f.style.background = color; f.style.opacity = a; requestAnimationFrame(() => { f.style.transition = 'opacity .35s'; f.style.opacity = 0; }); }
+function updateHUD() {
+  $('hp').textContent = Math.max(0, Math.ceil(P.hp)); $('hp').className = P.hp <= 30 ? 'low' : '';
+  $('ammo').textContent = P.ammo; $('ammo').className = P.ammo <= 5 ? 'low' : '';
+  $('kills').textContent = `${kills}/${totalEnemies}`; $('lvl').textContent = levelIdx + 1;
+}
+
+// ================= 输入 =================
+const keys = {};
+let mouseDX = 0, firing = false;
+const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') { firing = true; e.preventDefault(); } if (e.code === 'KeyM') showMap = !showMap; });
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space') firing = false; });
+cv.addEventListener('mousedown', e => {
+  if (!running) return;
+  if (!isTouch && document.pointerLockElement !== cv) cv.requestPointerLock && cv.requestPointerLock();
+  if (e.button === 0) firing = true;
+});
+addEventListener('mouseup', e => { if (e.button === 0) firing = false; });
+addEventListener('mousemove', e => { if (document.pointerLockElement === cv) mouseDX += e.movementX; });
+
+// 触屏：左半边摇杆，右半边拖动转向
+const touchState = { moveId: null, ox: 0, oy: 0, mx: 0, my: 0, lookId: null, lx: 0 };
+const gameEl = $('game');
+function onTouchStart(e) {
+  if (!running) return;
+  audio();
+  const r = gameEl.getBoundingClientRect();
+  for (const t of e.changedTouches) {
+    if (t.target.id === 'fire') continue;
+    const x = t.clientX - r.left;
+    if (x < r.width / 2 && touchState.moveId === null) {
+      touchState.moveId = t.identifier; touchState.ox = t.clientX; touchState.oy = t.clientY; touchState.mx = touchState.my = 0;
+      const s = $('stick'); s.style.display = 'block'; s.style.left = x + 'px'; s.style.top = (t.clientY - r.top) + 'px';
+      $('knob').style.transform = '';
+    } else if (touchState.lookId === null) { touchState.lookId = t.identifier; touchState.lx = t.clientX; }
+  }
+  e.preventDefault();
+}
+function onTouchMove(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === touchState.moveId) {
+      let dx = t.clientX - touchState.ox, dy = t.clientY - touchState.oy;
+      const d = Math.hypot(dx, dy), m = 45;
+      if (d > m) { dx *= m / d; dy *= m / d; }
+      touchState.mx = dx / m; touchState.my = dy / m;
+      $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+    } else if (t.identifier === touchState.lookId) {
+      mouseDX += (t.clientX - touchState.lx) * 2.2; touchState.lx = t.clientX;
+    }
+  }
+  e.preventDefault();
+}
+function onTouchEnd(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === touchState.moveId) { touchState.moveId = null; touchState.mx = touchState.my = 0; $('stick').style.display = 'none'; }
+    if (t.identifier === touchState.lookId) touchState.lookId = null;
+  }
+}
+gameEl.addEventListener('touchstart', onTouchStart, { passive: false });
+gameEl.addEventListener('touchmove', onTouchMove, { passive: false });
+gameEl.addEventListener('touchend', onTouchEnd); gameEl.addEventListener('touchcancel', onTouchEnd);
+$('fire').addEventListener('touchstart', e => { firing = true; e.preventDefault(); }, { passive: false });
+$('fire').addEventListener('touchend', e => { firing = false; e.preventDefault(); });
+
+// ================= 逻辑 =================
+function tryMove(o, nx, ny, isPlayer) {
+  const r = .22;
+  const check = (x, y) => {
+    for (const [ox, oy] of [[-r, -r], [r, -r], [-r, r], [r, r]]) {
+      const tx = (x + ox) | 0, ty = (y + oy) | 0, t = tile(tx, ty);
+      if (t === 4) { map[ty][tx] = 0; SND.door(); if (isPlayer) toast('门开了'); return false; }
+      if (t === 5 && isPlayer) { levelDone(); return false; }
+      if (t) return false;
+    }
+    return true;
+  };
+  if (check(nx, o.y)) o.x = nx;
+  if (check(o.x, ny)) o.y = ny;
+}
+function los(x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy), n = Math.ceil(d / .1);
+  for (let i = 1; i < n; i++) if (solid(x0 + dx * i / n, y0 + dy * i / n)) return false;
+  return true;
+}
+function camera() {
+  const dx = Math.cos(P.a), dy = Math.sin(P.a);
+  return { dx, dy, px: -dy * .66, py: dx * .66 };
+}
+function shoot() {
+  if (P.cd > 0) return;
+  if (P.ammo <= 0) { SND.empty(); P.cd = .3; toast('没子弹了！找弹药箱'); return; }
+  P.ammo--; P.cd = .28; P.kick = 1; P.flashT = .07; SND.shot();
+  const c = camera(), inv = 1 / (c.px * c.dy - c.dx * c.py);
+  let best = null, bestD = zbuf[W >> 1];
+  for (const e of ents) {
+    if (!e.enemy || e.dead) continue;
+    const sx = e.x - P.x, sy = e.y - P.y;
+    const tx = inv * (c.dy * sx - c.dx * sy), ty = inv * (-c.py * sx + c.px * sy);
+    if (ty <= .1) continue;
+    const scrX = (W / 2) * (1 + tx / ty), half = Math.abs(H / ty) * .3;
+    if (Math.abs(scrX - W / 2) < half && ty < bestD) { best = e; bestD = ty; }
+  }
+  // 枪声惊动附近敌人
+  for (const e of ents) if (e.enemy && !e.dead && Math.hypot(e.x - P.x, e.y - P.y) < 9) e.alert = true;
+  if (best) {
+    const dmg = Math.max(12, 34 - bestD * 1.5) + rand(0, 10);
+    best.hp -= dmg; best.hurtT = .12; best.alert = true; SND.hit();
+    if (best.hp <= 0) { best.dead = true; kills++; SND.die(); if (kills === totalEnemies) toast('敌人已全部清除！去找出口'); }
+  }
+  updateHUD();
+}
+function update(dt) {
+  levelTime += dt;
+  // 转向
+  let turn = (mouseDX * .0028); mouseDX = 0;
+  if (keys.ArrowLeft) turn -= 2.6 * dt;
+  if (keys.ArrowRight) turn += 2.6 * dt;
+  P.a += turn;
+  // 移动
+  let f = 0, s = 0;
+  if (keys.KeyW || keys.ArrowUp) f += 1;
+  if (keys.KeyS || keys.ArrowDown) f -= 1;
+  if (keys.KeyD) s += 1;
+  if (keys.KeyA) s -= 1;
+  f -= touchState.my; s += touchState.mx;
+  const len = Math.hypot(f, s); if (len > 1) { f /= len; s /= len; }
+  const spd = (keys.ShiftLeft ? 4.8 : 3.4) * dt;
+  const dx = Math.cos(P.a), dy = Math.sin(P.a);
+  if (f || s) {
+    tryMove(P, P.x + (dx * f - dy * s) * spd, P.y + (dy * f + dx * s) * spd, true);
+    P.bob += dt * 9 * Math.min(1, len);
+  }
+  if (!running) return;
+  P.cd -= dt; P.kick = Math.max(0, P.kick - dt * 6); P.flashT -= dt;
+  if (firing) shoot();
+  // 拾取
+  for (const e of ents) {
+    if ((e.kind === 'health' || e.kind === 'ammo') && !e.taken && Math.hypot(e.x - P.x, e.y - P.y) < .6) {
+      if (e.kind === 'health') { if (P.hp >= 100) continue; P.hp = Math.min(100, P.hp + 30); toast('+30 生命'); }
+      else { P.ammo += 15; toast('+15 弹药'); }
+      e.taken = true; SND.pick(); flash('rgba(255,220,90,.35)', 1); updateHUD();
+    }
+  }
+  ents = ents.filter(e => !e.taken);
+  // 敌人
+  for (const e of ents) {
+    if (!e.enemy || e.dead) continue;
+    e.fireT -= dt; e.hurtT -= dt; e.cd -= dt;
+    const ex = P.x - e.x, ey = P.y - e.y, d = Math.hypot(ex, ey);
+    const see = d < 14 && los(e.x, e.y, P.x, P.y);
+    if (see && d < 10) e.alert = true;
+    if (!e.alert) continue;
+    const wantClose = e.kind === 'drone' ? 1.4 : (see ? 3.5 : 1.2);
+    if (d > wantClose && e.hurtT <= 0) {
+      tryMove(e, e.x + ex / d * e.speed * dt, e.y + ey / d * e.speed * dt, false);
+      e.anim += dt * 6;
+    }
+    if (see && e.cd <= 0 && d < 12) {
+      e.fireT = .18; e.cd = e.kind === 'drone' ? rand(.7, 1.3) : rand(1.1, 2);
+      SND.enemyShot();
+      const acc = Math.max(.15, .85 - d * .06);
+      if (Math.random() < acc) {
+        P.hp -= e.kind === 'drone' ? rand(4, 8) : rand(7, 14);
+        SND.hurt(); flash('rgba(255,0,0,.45)', 1); updateHUD();
+        if (P.hp <= 0) return gameOver();
+      }
+    }
+  }
+}
+
+// ================= 渲染 =================
+const FOG = [205, 172, 122];
+const bgRow = new Uint32Array(H);
+for (let y = 0; y < H; y++) {
+  let r, g, b;
+  if (y < H / 2) { const t = y / (H / 2); r = 80 + (FOG[0] - 80) * t; g = 130 + (FOG[1] - 130) * t; b = 190 + (FOG[2] - 190) * t; }
+  else { const t = (y - H / 2) / (H / 2); r = FOG[0] + (176 - FOG[0]) * t; g = FOG[1] + (128 - FOG[1]) * t; b = FOG[2] + (76 - FOG[2]) * t; }
+  bgRow[y] = rgba(r | 0, g | 0, b | 0);
+}
+function shadePix(c, k, f) { // k 明暗, f 雾
+  const r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+  return rgba(r * k * (1 - f) + FOG[0] * f, g * k * (1 - f) + FOG[1] * f, b * k * (1 - f) + FOG[2] * f);
+}
+function render() {
+  for (let y = 0; y < H; y++) buf.fill(bgRow[y], y * W, y * W + W);
+  const c = camera();
+  // ---- 墙：DDA 射线投射 ----
+  for (let x = 0; x < W; x++) {
+    const cam = 2 * x / W - 1, rdx = c.dx + c.px * cam, rdy = c.dy + c.py * cam;
+    let mx = P.x | 0, my = P.y | 0;
+    const ddx = Math.abs(1 / rdx), ddy = Math.abs(1 / rdy);
+    let stepX, stepY, sdx, sdy, side = 0, hit = 0;
+    if (rdx < 0) { stepX = -1; sdx = (P.x - mx) * ddx; } else { stepX = 1; sdx = (mx + 1 - P.x) * ddx; }
+    if (rdy < 0) { stepY = -1; sdy = (P.y - my) * ddy; } else { stepY = 1; sdy = (my + 1 - P.y) * ddy; }
+    for (let i = 0; i < 64 && !hit; i++) {
+      if (sdx < sdy) { sdx += ddx; mx += stepX; side = 0; } else { sdy += ddy; my += stepY; side = 1; }
+      hit = tile(mx, my);
+    }
+    const perp = side === 0 ? sdx - ddx : sdy - ddy;
+    zbuf[x] = perp;
+    const lh = H / perp | 0;
+    let y0 = (H - lh) >> 1, y1 = y0 + lh;
+    let wx = side === 0 ? P.y + perp * rdy : P.x + perp * rdx; wx -= Math.floor(wx);
+    let tx = wx * TS | 0;
+    if (side === 0 && rdx < 0) tx = TS - 1 - tx;
+    if (side === 1 && rdy > 0) tx = TS - 1 - tx;
+    const tex = WALL[hit] || WALL[1], k = side ? .72 : 1, fog = Math.min(.85, perp / 18);
+    const step = TS / lh; let ty = 0;
+    if (y0 < 0) { ty = -y0 * step; y0 = 0; }
+    if (y1 > H) y1 = H;
+    for (let y = y0; y < y1; y++, ty += step) buf[y * W + x] = shadePix(tex[((ty | 0) & 63) * TS + tx], k, fog);
+  }
+  // ---- 精灵：按距离从远到近 ----
+  const inv = 1 / (c.px * c.dy - c.dx * c.py);
+  const list = [];
+  for (const e of ents) {
+    const sx = e.x - P.x, sy = e.y - P.y;
+    const tx = inv * (c.dy * sx - c.dx * sy), ty = inv * (-c.py * sx + c.px * sy);
+    if (ty > .15) list.push({ e, tx, ty });
+  }
+  list.sort((a, b) => b.ty - a.ty);
+  for (const { e, tx, ty } of list) {
+    let tex;
+    if (e.enemy) {
+      const fr = e.dead ? 4 : e.hurtT > 0 ? 3 : e.fireT > 0 ? 2 : ((e.anim | 0) % 2);
+      tex = SPR[e.kind][fr];
+    } else tex = SPR[e.kind];
+    const scale = e.scale || 1;
+    const scrX = (W / 2) * (1 + tx / ty) | 0;
+    const full = Math.abs(H / ty), size = full * scale;
+    const yEnd = (H + full) / 2, yStart = yEnd - size;
+    const x0 = scrX - size / 2, fog = Math.min(.85, ty / 18);
+    const xa = Math.max(0, x0 | 0), xb = Math.min(W, (x0 + size) | 0);
+    const ya = Math.max(0, yStart | 0), yb = Math.min(H, yEnd | 0);
+    for (let x = xa; x < xb; x++) {
+      if (ty >= zbuf[x]) continue;
+      const tcol = ((x - x0) / size * TS) | 0;
+      for (let y = ya; y < yb; y++) {
+        const p = tex[(((y - yStart) / size * TS) | 0) * TS + tcol];
+        if ((p >>> 24) < 128) continue;
+        buf[y * W + x] = shadePix(p, 1, fog);
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  drawGun();
+  if (showMap) drawMiniMap();
+}
+function drawGun() {
+  const bx = Math.sin(P.bob) * 4, by = Math.abs(Math.cos(P.bob)) * 3 + P.kick * 10;
+  const cx = 168 + bx, top = 140 + by;
+  if (P.flashT > 0) {
+    ctx.fillStyle = '#fff6b0'; ctx.beginPath(); ctx.arc(cx + 2, top - 6, 14, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ff9d2a'; ctx.beginPath(); ctx.arc(cx + 2, top - 6, 8, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = '#2b2b2e'; ctx.fillRect(cx - 6, top, 16, 34);
+  ctx.fillStyle = '#4a4a50'; ctx.fillRect(cx - 4, top, 4, 34);
+  ctx.fillStyle = '#1b1b1d'; ctx.fillRect(cx - 12, top + 26, 28, 20);
+  ctx.fillStyle = '#7a4a24'; ctx.fillRect(cx - 4, top + 40, 14, 22);
+  ctx.fillStyle = '#c98a5a'; ctx.fillRect(cx - 14, top + 44, 12, 18); ctx.fillRect(cx + 10, top + 46, 12, 16);
+  ctx.fillStyle = '#8c5a35'; ctx.fillRect(cx - 14, top + 56, 36, 6);
+}
+function drawMiniMap() {
+  const s = 3, ox = W - MW * s - 4, oy = 4;
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(ox - 2, oy - 2, MW * s + 4, MH * s + 4);
+  const col = ['', '#c99a5b', '#a5543a', '#9b6a35', '#9aa0a6', '#5f5'];
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (map[y][x]) { ctx.fillStyle = col[map[y][x]]; ctx.fillRect(ox + x * s, oy + y * s, s, s); }
+  for (const e of ents) if (e.enemy && !e.dead) { ctx.fillStyle = '#f33'; ctx.fillRect(ox + e.x * s - 1, oy + e.y * s - 1, 2, 2); }
+  ctx.fillStyle = '#fff'; ctx.fillRect(ox + P.x * s - 1, oy + P.y * s - 1, 3, 3);
+  ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(ox + P.x * s, oy + P.y * s); ctx.lineTo(ox + (P.x + Math.cos(P.a) * 2) * s, oy + (P.y + Math.sin(P.a) * 2) * s); ctx.stroke();
+}
+
+// ================= 流程 =================
+let endAction = null;
+function showEnd(title, text, btn, action) {
+  running = false; firing = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  $('endTitle').textContent = title; $('endText').innerHTML = text; $('endBtn').textContent = btn;
+  $('endScreen').classList.remove('hidden'); $('touch').classList.add('hidden'); endAction = action;
+}
+function levelDone() {
+  if (!running) return;
+  SND.win();
+  const t = levelTime | 0, stats = `用时 ${Math.floor(t / 60)}分${t % 60}秒 · 击杀 ${kills}/${totalEnemies}`;
+  if (levelIdx + 1 < LEVELS.length) showEnd('关卡完成！', stats + '<br>生命和弹药会带到下一关', '下一关', () => loadLevel(levelIdx + 1, true));
+  else showEnd('全部通关！', stats + '<br>沙漠古城恢复了平静。', '再玩一次', () => loadLevel(0, false));
+}
+function gameOver() {
+  P.hp = 0; updateHUD();
+  showEnd('你倒下了', `在第 ${levelIdx + 1} 关 · 击杀 ${kills}/${totalEnemies}`, '重新开始本关', () => { const i = levelIdx; P = null; loadLevel(i, false); });
+}
+function begin() {
+  audio(); running = true;
+  $('menu').classList.add('hidden'); $('endScreen').classList.add('hidden');
+  if (isTouch) $('touch').classList.remove('hidden');
+  else if (cv.requestPointerLock) cv.requestPointerLock();
+}
+$('startBtn').onclick = begin;
+$('endBtn').onclick = () => { endAction && endAction(); begin(); };
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (running) update(dt);
+  if (toastT > 0 && (toastT -= dt) <= 0) $('toast').style.opacity = 0;
+  render();
+  requestAnimationFrame(loop);
+}
+loadLevel(0, false);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
