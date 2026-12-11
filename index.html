@@ -17,6 +17,7 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 #hud b{color:#ffd15c}
 #hud .low{color:#ff5a4a}
 #toast{position:absolute;top:12%;left:0;right:0;text-align:center;font-weight:800;font-size:clamp(14px,3vw,28px);text-shadow:0 2px 0 #000;pointer-events:none;opacity:0;transition:opacity .3s}
+#vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.5))}
 #flash{position:absolute;inset:0;pointer-events:none;opacity:0}
 .screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at center,rgba(60,35,10,.82),rgba(0,0,0,.94));padding:1em;box-sizing:border-box}
 .screen h1{margin:0 0 .2em;font-size:clamp(28px,7vw,64px);letter-spacing:.08em;color:#ffcf6a;text-shadow:0 4px 0 #6b3a12,0 0 30px rgba(255,160,40,.5)}
@@ -35,6 +36,7 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 <body>
 <div id="game">
   <canvas id="c" width="320" height="200"></canvas>
+  <div id="vig"></div>
   <div id="flash"></div>
   <div id="cross"></div>
   <div id="toast"></div>
@@ -74,10 +76,10 @@ const rgba = (r, g, b) => (255 << 24) | (b << 16) | (g << 8) | r;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // 用 2D 画布画一张 64x64 贴图，转成像素数组
-function makeTex(draw) {
-  const c = document.createElement('canvas'); c.width = c.height = TS;
+function makeTex(draw, size = TS) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d'); draw(g);
-  return new Uint32Array(g.getImageData(0, 0, TS, TS).data.buffer.slice(0));
+  return new Uint32Array(g.getImageData(0, 0, size, size).data.buffer.slice(0));
 }
 function noise(g, n, alpha) {
   for (let i = 0; i < n; i++) {
@@ -87,52 +89,156 @@ function noise(g, n, alpha) {
   }
 }
 
-// ================= 墙面贴图 =================
+// ================= 墙面贴图（128 高清 + 变体） =================
+const WT = 128;
+let seed = 7; const srand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function wnoise(g, n, alpha, s) {
+  for (let i = 0; i < n; i++) {
+    const v = srand() < .5 ? 0 : 255;
+    g.fillStyle = `rgba(${v},${v},${v},${alpha * srand()})`;
+    g.fillRect(srand() * s | 0, srand() * s | 0, 1 + (srand() * 2 | 0), 1);
+  }
+}
+// 带立体倒角的石块
+function blocks(g, rows, bw, base, mortar, hi, lo) {
+  const bh = WT / rows;
+  g.fillStyle = mortar; g.fillRect(0, 0, WT, WT);
+  for (let r = 0; r < rows; r++) {
+    const off = r % 2 ? 0 : bw / 2;
+    for (let x = -bw + off; x < WT; x += bw) {
+      const t = (srand() - .5) * 26;
+      const [br, bg, bb] = base;
+      g.fillStyle = `rgb(${br + t | 0},${bg + t | 0},${bb + t * .8 | 0})`;
+      const X = x + 2, Y = r * bh + 2, w = bw - 4, h = bh - 4;
+      g.fillRect(X, Y, w, h);
+      g.fillStyle = hi; g.fillRect(X, Y, w, 2); g.fillRect(X, Y, 2, h);
+      g.fillStyle = lo; g.fillRect(X, Y + h - 3, w, 3); g.fillRect(X + w - 3, Y, 3, h);
+    }
+  }
+}
+function sandstone(g) { blocks(g, 4, 64, [201, 154, 91], '#6e4c26', 'rgba(255,235,190,.45)', 'rgba(70,40,10,.45)'); wnoise(g, 3500, .22, WT); }
+function brick(g) { blocks(g, 8, 32, [165, 84, 58], '#4a2216', 'rgba(255,190,150,.35)', 'rgba(40,10,0,.5)'); wnoise(g, 2500, .25, WT); }
 const WALL = [];
-WALL[1] = makeTex(g => { // 砂岩块
-  g.fillStyle = '#c99a5b'; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#8a6234';
-  for (let r = 0; r < 4; r++) {
-    g.fillRect(0, r * 16, 64, 2);
-    const off = r % 2 ? 0 : 16;
-    for (let x = off; x < 64; x += 32) g.fillRect(x, r * 16, 2, 16);
+WALL[1] = [
+  makeTex(sandstone, WT),
+  makeTex(g => { // 拱窗
+    sandstone(g);
+    g.fillStyle = '#5a3d1e'; g.beginPath(); g.moveTo(36, 112); g.lineTo(36, 52); g.arc(64, 52, 28, Math.PI, 0); g.lineTo(92, 112); g.fill();
+    g.fillStyle = '#1a1009'; g.beginPath(); g.moveTo(42, 108); g.lineTo(42, 54); g.arc(64, 54, 22, Math.PI, 0); g.lineTo(86, 108); g.fill();
+    g.fillStyle = '#3a2a1a'; for (let x = 50; x < 86; x += 9) g.fillRect(x, 34, 3, 74);
+    g.fillStyle = '#e2b977'; g.fillRect(32, 108, 64, 6);
+  }, WT),
+  makeTex(g => { // 裂纹
+    sandstone(g);
+    g.strokeStyle = 'rgba(40,20,5,.8)'; g.lineWidth = 2;
+    for (let k = 0; k < 3; k++) { g.beginPath(); let x = 20 + srand() * 88, y = srand() * 30; g.moveTo(x, y); for (let i = 0; i < 7; i++) { x += (srand() - .5) * 22; y += 8 + srand() * 10; g.lineTo(x, y); } g.stroke(); }
+  }, WT),
+  makeTex(g => { // 挂旗
+    sandstone(g);
+    g.fillStyle = '#3a2410'; g.fillRect(30, 10, 68, 6);
+    g.fillStyle = '#8e1f1f'; g.beginPath(); g.moveTo(36, 16); g.lineTo(92, 16); g.lineTo(92, 96); g.lineTo(64, 84); g.lineTo(36, 96); g.fill();
+    g.fillStyle = '#d9a63a'; g.fillRect(36, 22, 56, 3); g.fillRect(36, 74, 56, 3);
+    g.beginPath(); g.moveTo(64, 32); g.lineTo(78, 48); g.lineTo(64, 64); g.lineTo(50, 48); g.fill();
+    g.fillStyle = '#8e1f1f'; g.beginPath(); g.moveTo(64, 40); g.lineTo(71, 48); g.lineTo(64, 56); g.lineTo(57, 48); g.fill();
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(88, 16, 4, 80);
+  }, WT)
+];
+WALL[2] = [
+  makeTex(brick, WT),
+  makeTex(g => { brick(g); const gr = g.createRadialGradient(64, 128, 4, 64, 110, 70); gr.addColorStop(0, 'rgba(10,5,0,.75)'); gr.addColorStop(1, 'rgba(10,5,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, WT, WT); }, WT),
+  makeTex(g => { brick(g); g.fillStyle = '#2a1a10'; g.fillRect(40, 30, 48, 40); g.fillStyle = '#c7a35a'; g.fillRect(44, 34, 40, 32); g.fillStyle = '#6b3a1a'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('危险', 64, 56); }, WT)
+];
+WALL[3] = [makeTex(g => { // 木箱
+  g.fillStyle = '#9b6a35'; g.fillRect(0, 0, WT, WT);
+  for (let y = 0; y < WT; y += 16) { g.fillStyle = 'rgba(255,220,160,.18)'; g.fillRect(0, y + 1, WT, 2); g.fillStyle = '#5e3c1a'; g.fillRect(0, y, WT, 1); }
+  for (let i = 0; i < 60; i++) { g.fillStyle = 'rgba(60,35,10,.35)'; g.fillRect(srand() * WT, srand() * WT, 10 + srand() * 30, 1); }
+  g.fillStyle = '#4e3014'; g.fillRect(0, 0, WT, 10); g.fillRect(0, 118, WT, 10); g.fillRect(0, 0, 10, WT); g.fillRect(118, 0, 10, WT);
+  g.strokeStyle = '#4e3014'; g.lineWidth = 12; g.beginPath(); g.moveTo(8, 8); g.lineTo(120, 120); g.moveTo(120, 8); g.lineTo(8, 120); g.stroke();
+  g.strokeStyle = 'rgba(255,220,160,.2)'; g.lineWidth = 2; g.beginPath(); g.moveTo(10, 4); g.lineTo(124, 118); g.stroke();
+  g.fillStyle = '#c9c9c9'; [[5, 5], [119, 5], [5, 119], [119, 119]].forEach(([x, y]) => g.fillRect(x, y, 4, 4));
+}, WT)];
+WALL[4] = [makeTex(g => { // 铁门
+  const gr = g.createLinearGradient(0, 0, WT, 0); gr.addColorStop(0, '#5d6266'); gr.addColorStop(.5, '#8a9095'); gr.addColorStop(1, '#5d6266');
+  g.fillStyle = gr; g.fillRect(0, 0, WT, WT);
+  for (let x = 8; x < WT; x += 20) { g.fillStyle = '#4a4f53'; g.fillRect(x, 0, 6, WT); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x + 6, 0, 1, WT); }
+  for (let x = -16; x < WT; x += 16) { g.fillStyle = '#e8b417'; g.beginPath(); g.moveTo(x, 52); g.lineTo(x + 8, 52); g.lineTo(x + 24, 76); g.lineTo(x + 16, 76); g.fill(); }
+  g.fillStyle = '#1d1d1d'; g.fillRect(0, 50, WT, 2); g.fillRect(0, 76, WT, 2);
+  g.fillStyle = '#cfd3d6'; g.fillRect(0, 0, WT, 5); g.fillRect(0, 123, WT, 5);
+  g.fillStyle = '#3a3e41'; for (let x = 6; x < WT; x += 14) { g.fillRect(x, 10, 3, 3); g.fillRect(x, 115, 3, 3); }
+  wnoise(g, 1200, .18, WT);
+}, WT)];
+WALL[5] = [makeTex(g => { // 出口
+  g.fillStyle = '#24552e'; g.fillRect(0, 0, WT, WT);
+  g.fillStyle = '#163a1d'; g.fillRect(0, 0, WT, 8); g.fillRect(0, 120, WT, 8);
+  g.shadowColor = '#7dff8e'; g.shadowBlur = 12;
+  g.fillStyle = '#9dffab'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center';
+  g.fillText('出口', 64, 56);
+  g.beginPath(); g.moveTo(34, 76); g.lineTo(80, 76); g.lineTo(80, 64); g.lineTo(100, 88); g.lineTo(80, 112); g.lineTo(80, 100); g.lineTo(34, 100); g.fill();
+}, WT)];
+const wallVariant = (id, x, y) => {
+  const h = (((x * 73856093) ^ (y * 19349663)) >>> 0) % 100, v = WALL[id];
+  if (id === 1) return h < 12 ? v[1] : h < 22 ? v[2] : h < 27 ? v[3] : v[0];
+  if (id === 2) return h < 20 ? v[1] : h < 25 ? v[2] : v[0];
+  return v[0];
+};
+// 地面贴图
+const FLOOR = {
+  sand: makeTex(g => {
+    g.fillStyle = '#c4935a'; g.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y += 6) { g.fillStyle = 'rgba(255,225,170,.18)'; for (let x = 0; x < 64; x++) g.fillRect(x, y + Math.sin(x / 6 + y) * 1.5 | 0, 1, 1); }
+    wnoise(g, 900, .3, 64);
+    for (let i = 0; i < 6; i++) { const x = srand() * 60, y = srand() * 60; g.fillStyle = '#8d6a45'; g.fillRect(x, y, 3, 2); g.fillStyle = '#e0c08f'; g.fillRect(x, y, 2, 1); }
+  }),
+  paved: makeTex(g => {
+    g.fillStyle = '#5c4630'; g.fillRect(0, 0, 64, 64);
+    [[0, 0, 32, 32], [32, 0, 32, 20], [32, 20, 32, 12], [0, 32, 20, 32], [20, 32, 44, 32]].forEach(([x, y, w, h]) => {
+      const t = (srand() - .5) * 20; g.fillStyle = `rgb(${168 + t | 0},${136 + t | 0},${98 + t | 0})`; g.fillRect(x + 1, y + 1, w - 2, h - 2);
+      g.fillStyle = 'rgba(255,235,200,.25)'; g.fillRect(x + 1, y + 1, w - 2, 1);
+    });
+    wnoise(g, 700, .25, 64);
+  })
+};
+// 天空全景（随转向滚动）
+const SW = 1024, SH = H / 2;
+function makeSky(theme) {
+  const c = document.createElement('canvas'); c.width = SW; c.height = SH; const g = c.getContext('2d');
+  const dusk = theme === 'dusk';
+  const gr = g.createLinearGradient(0, 0, 0, SH);
+  if (dusk) { gr.addColorStop(0, '#2c2050'); gr.addColorStop(.55, '#a8506a'); gr.addColorStop(1, '#e8925a'); }
+  else { gr.addColorStop(0, '#3f78bf'); gr.addColorStop(.6, '#a9c3d6'); gr.addColorStop(1, '#e3cfa4'); }
+  g.fillStyle = gr; g.fillRect(0, 0, SW, SH);
+  // 太阳
+  const sx = 300, sy = dusk ? SH - 14 : 34, sr = dusk ? 22 : 12;
+  const sg = g.createRadialGradient(sx, sy, 0, sx, sy, sr * 5);
+  sg.addColorStop(0, dusk ? 'rgba(255,200,120,.9)' : 'rgba(255,250,220,.95)'); sg.addColorStop(1, 'rgba(255,220,150,0)');
+  g.fillStyle = sg; g.fillRect(sx - sr * 5, sy - sr * 5, sr * 10, sr * 10);
+  g.fillStyle = dusk ? '#ffb46a' : '#fffbe8'; g.beginPath(); g.arc(sx, sy, sr, 0, 7); g.fill();
+  // 云
+  for (let i = 0; i < 14; i++) {
+    const x = srand() * SW, y = 8 + srand() * 45, w = 40 + srand() * 120;
+    g.fillStyle = dusk ? `rgba(255,170,150,${.15 + srand() * .2})` : `rgba(255,255,255,${.25 + srand() * .3})`;
+    g.fillRect(x, y, w, 2 + srand() * 3); g.fillRect(x + w * .2, y - 2, w * .5, 2);
+    if (x + w > SW) g.fillRect(x - SW, y, w, 3);
   }
-  noise(g, 900, .25);
-});
-WALL[2] = makeTex(g => { // 红土砖
-  g.fillStyle = '#a5543a'; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#5e2c1c';
-  for (let r = 0; r < 8; r++) {
-    g.fillRect(0, r * 8, 64, 1);
-    const off = r % 2 ? 0 : 8;
-    for (let x = off; x < 64; x += 16) g.fillRect(x, r * 8, 1, 8);
-  }
-  noise(g, 700, .3);
-});
-WALL[3] = makeTex(g => { // 木箱
-  g.fillStyle = '#9b6a35'; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#6b4520';
-  for (let y = 0; y < 64; y += 8) g.fillRect(0, y, 64, 1);
-  g.fillStyle = '#4e3014';
-  g.fillRect(0, 0, 64, 5); g.fillRect(0, 59, 64, 5); g.fillRect(0, 0, 5, 64); g.fillRect(59, 0, 5, 64);
-  g.strokeStyle = '#4e3014'; g.lineWidth = 6;
-  g.beginPath(); g.moveTo(4, 4); g.lineTo(60, 60); g.moveTo(60, 4); g.lineTo(4, 60); g.stroke();
-  noise(g, 400, .2);
-});
-WALL[4] = makeTex(g => { // 铁门
-  g.fillStyle = '#6f7479'; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#555a5f'; for (let x = 4; x < 64; x += 10) g.fillRect(x, 0, 3, 64);
-  for (let x = 0; x < 64; x += 8) { g.fillStyle = (x / 8) % 2 ? '#222' : '#e8b417'; g.beginPath(); g.moveTo(x, 26); g.lineTo(x + 8, 26); g.lineTo(x + 4, 38); g.lineTo(x - 4, 38); g.fill(); }
-  g.fillStyle = '#cfd3d6'; g.fillRect(0, 0, 64, 3); g.fillRect(0, 61, 64, 3);
-  noise(g, 400, .2);
-});
-WALL[5] = makeTex(g => { // 出口
-  g.fillStyle = '#2f6b3a'; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#1c4224'; g.fillRect(0, 0, 64, 4); g.fillRect(0, 60, 64, 4);
-  g.fillStyle = '#7dff8e'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center';
-  g.fillText('出口', 32, 28);
-  g.beginPath(); g.moveTo(18, 38); g.lineTo(40, 38); g.lineTo(40, 32); g.lineTo(50, 44); g.lineTo(40, 56); g.lineTo(40, 50); g.lineTo(18, 50); g.fill();
-});
+  // 远处沙丘（两层，首尾相接）
+  const dune = (base, amp, col, k) => {
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, SH);
+    for (let x = 0; x <= SW; x += 4) {
+      const a = x / SW * Math.PI * 2;
+      g.lineTo(x, base - amp * (Math.sin(a * k) * .6 + Math.sin(a * (k * 2 + 1) + 1) * .3 + Math.sin(a * (k * 5 + 2) + 2) * .1));
+    }
+    g.lineTo(SW, SH); g.fill();
+  };
+  dune(SH - 16, 10, dusk ? '#7a4a5a' : '#cfae80', 3);
+  dune(SH - 6, 7, dusk ? '#5a3444' : '#b89263', 5);
+  // 远处古塔剪影
+  g.fillStyle = dusk ? '#3a2232' : '#a07a52';
+  [[620, 30], [660, 22], [880, 26]].forEach(([x, h]) => { g.fillRect(x, SH - 8 - h, 10, h); g.beginPath(); g.arc(x + 5, SH - 8 - h, 7, Math.PI, 0); g.fill(); });
+  return new Uint32Array(g.getImageData(0, 0, SW, SH).data.buffer.slice(0));
+}
+const SKY = { day: makeSky('day'), dusk: makeSky('dusk') };
+
+let FOG = [205, 172, 122], AMB = [1, 1, 1], curSky = SKY.day, curFloor = FLOOR.sand, now = 0;
 
 // ================= 精灵贴图（原创角色） =================
 function robot(frame) { // frame: 0/1 走, 2 开火, 3 受伤, 4 死亡
@@ -186,6 +292,17 @@ const SPR = {
   cactus: makeTex(g => { g.fillStyle = '#3f7d3a'; g.fillRect(27, 10, 10, 54); g.fillRect(12, 26, 8, 18); g.fillRect(12, 40, 16, 6); g.fillRect(44, 18, 8, 18); g.fillRect(36, 32, 16, 6); g.fillStyle = '#2c5a28'; g.fillRect(30, 10, 2, 54); }),
   barrel: makeTex(g => { g.fillStyle = '#3d6b8a'; g.fillRect(14, 8, 36, 56); g.fillStyle = '#2a4b61'; g.fillRect(14, 18, 36, 4); g.fillRect(14, 48, 36, 4); g.fillStyle = '#5c8fb2'; g.fillRect(18, 8, 4, 56); })
 };
+
+SPR.lamp = [0, 1, 2].map(f => makeTex(g => { // 火盆
+  g.fillStyle = '#6e5a44'; g.fillRect(24, 40, 16, 24); g.fillStyle = '#8a7358'; g.fillRect(26, 40, 4, 24);
+  g.fillStyle = '#4e3f30'; g.fillRect(20, 60, 24, 4);
+  g.fillStyle = '#3a2f26'; g.beginPath(); g.moveTo(12, 30); g.lineTo(52, 30); g.lineTo(44, 42); g.lineTo(20, 42); g.fill();
+  g.fillStyle = '#c28a3a'; g.fillRect(12, 30, 40, 3);
+  const fl = [[0, 0, 0], [2, -3, 2], [-2, 2, -2]][f];
+  g.fillStyle = '#ff7a1f'; g.beginPath(); g.moveTo(16, 31); g.quadraticCurveTo(20 + fl[0], 8, 32 + fl[1], 2 + fl[2]); g.quadraticCurveTo(46, 12 + fl[0], 48, 31); g.fill();
+  g.fillStyle = '#ffc94a'; g.beginPath(); g.moveTo(22, 31); g.quadraticCurveTo(26, 16 + fl[1], 32 - fl[0], 10); g.quadraticCurveTo(40, 18 + fl[2], 42, 31); g.fill();
+  g.fillStyle = '#fff3c0'; g.beginPath(); g.ellipse(32, 26, 5, 6 + fl[1] * .5, 0, 0, 7); g.fill();
+}));
 
 // ================= 关卡 =================
 // # 砂岩  B 砖墙  C 木箱  D 铁门  X 出口
@@ -243,7 +360,13 @@ const LEVELS = [
 "BBBBBBBBBBBBBBBBBBBBBBBB"]}
 ];
 const WALLCH = { '#': 1, 'B': 2, 'C': 3, 'D': 4, 'X': 5 };
+// 每关的光照/天空/地面
+Object.assign(LEVELS[0], { theme: 'day', floor: 'sand', amb: [.84, .79, .72], fog: [214, 186, 140], dust: 50, lampK: .45,
+  lamps: [[4, 4], [10, 4], [18, 8], [4, 12], [12, 16], [18, 19], [4, 21], [21, 22], [12, 9], [17, 2]] });
+Object.assign(LEVELS[1], { theme: 'dusk', floor: 'paved', amb: [.5, .38, .46], fog: [130, 78, 84], dust: 110, lampK: 1,
+  lamps: [[5, 1], [10, 2], [17, 8], [4, 13], [13, 17], [21, 8], [21, 21], [4, 20], [13, 9], [5, 6], [22, 1], [22, 13], [9, 22], [17, 13]] });
 
+let booms = [];
 let map, MW, MH, ents, P, levelIdx = 0, totalEnemies = 0, kills = 0, levelTime = 0;
 let running = false, showMap = false;
 
@@ -277,6 +400,10 @@ function loadLevel(i, keepStats) {
   P.a = bestA;
   totalEnemies = ents.filter(e => e.enemy).length; kills = 0; levelTime = 0;
   levelIdx = i;
+  for (const [lx, ly] of L.lamps) ents.push({ kind: 'lamp', x: lx + .5, y: ly + .5, scale: .75, emissive: true });
+  FOG = L.fog; AMB = L.amb; LAMPK = L.lampK; curSky = SKY[L.theme]; curFloor = FLOOR[L.floor];
+  buildLight(L.lamps.map(([x, y]) => [x + .5, y + .5]));
+  parts = []; dyn = []; booms = []; resetSand(L.dust);
   toast(`第 ${i + 1} 关 · ${L.name}`);
   updateHUD();
 }
@@ -421,10 +548,22 @@ function shoot() {
   }
   // 枪声惊动附近敌人
   for (const e of ents) if (e.enemy && !e.dead && Math.hypot(e.x - P.x, e.y - P.y) < 9) e.alert = true;
+  const c0 = camera();
+  if (!best) {
+    const d = zbuf[W >> 1] - .04, hx = P.x + c0.dx * d, hy = P.y + c0.dy * d;
+    spawn(10, hx, hy, .45, FX.spark); spawn(4, hx, hy, .45, FX.dust);
+  }
   if (best) {
+    spawn(8, best.x, best.y, best.kind === 'drone' ? .75 : .5, FX.spark); spawn(6, best.x, best.y, .5, FX.oil);
     const dmg = Math.max(12, 34 - bestD * 1.5) + rand(0, 10);
     best.hp -= dmg; best.hurtT = .12; best.alert = true; SND.hit();
-    if (best.hp <= 0) { best.dead = true; kills++; SND.die(); if (kills === totalEnemies) toast('敌人已全部清除！去找出口'); }
+    if (best.hp <= 0) {
+      best.dead = true; kills++; SND.die(); best.smokeT = 5;
+      const z = best.kind === 'drone' ? .7 : .45;
+      spawn(30, best.x, best.y, z, FX.fire); spawn(18, best.x, best.y, z, FX.debris); spawn(8, best.x, best.y, z, FX.smoke);
+      booms.push({ x: best.x, y: best.y, t: .35 });
+      if (kills === totalEnemies) toast('敌人已全部清除！去找出口');
+    }
   }
   updateHUD();
 }
@@ -450,6 +589,21 @@ function update(dt) {
     P.bob += dt * 9 * Math.min(1, len);
   }
   if (!running) return;
+  for (const s of sand) {
+    s.x += s.s * dt - turn * W * .5; s.y += s.s * .12 * dt;
+    if (s.x > W) s.x -= W + 8; if (s.x < -8) s.x += W + 8; if (s.y > H) s.y = 0;
+  }
+  updateParts(dt);
+  flick = .9 + .07 * Math.sin(now * 13) + .03 * Math.sin(now * 31);
+  dyn = [];
+  if (P.flashT > 0) dyn.push({ x: P.x + Math.cos(P.a) * .4, y: P.y + Math.sin(P.a) * .4, r: 6, i: 1.1 });
+  for (const b of booms) { b.t -= dt; if (b.t > 0) dyn.push({ x: b.x, y: b.y, r: 5, i: b.t * 4 }); }
+  booms = booms.filter(b => b.t > 0);
+  for (const e of ents) {
+    if (!e.enemy) continue;
+    if (e.dead) { if (e.smokeT > 0) { e.smokeT -= dt; if (Math.random() < dt * 5) spawn(1, e.x, e.y, .15, FX.smoke); } continue; }
+    if (e.fireT > 0) dyn.push({ x: e.x, y: e.y, r: 3.5, i: .8 });
+  }
   P.cd -= dt; P.kick = Math.max(0, P.kick - dt * 6); P.flashT -= dt;
   if (firing) shoot();
   // 拾取
@@ -487,22 +641,115 @@ function update(dt) {
   }
 }
 
+// ================= 光照 =================
+const LR = 4; let LM = null, LMW = 0, LMH = 0;
+function buildLight(lamps) {
+  LMW = MW * LR; LMH = MH * LR; LM = new Float32Array(LMW * LMH);
+  const solidS = new Uint8Array(LMW * LMH);
+  for (let sy = 0; sy < LMH; sy++) for (let sx = 0; sx < LMW; sx++) {
+    const wx = (sx + .5) / LR, wy = (sy + .5) / LR, i = sy * LMW + sx;
+    if (solid(wx, wy)) { solidS[i] = 1; continue; }
+    let v = 0;
+    for (const [lx, ly] of lamps) {
+      const d = Math.hypot(wx - lx, wy - ly);
+      if (d < 7 && los(lx, ly, wx, wy)) v += (1 - d / 7) ** 2 * 1.25;
+    }
+    LM[i] = Math.min(1.6, v);
+  }
+  // 墙内的采样点取邻居的值，避免墙角发黑
+  const copy = LM.slice();
+  for (let sy = 0; sy < LMH; sy++) for (let sx = 0; sx < LMW; sx++) {
+    const i = sy * LMW + sx; if (!solidS[i]) continue;
+    let m = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const X = sx + dx, Y = sy + dy; if (X < 0 || Y < 0 || X >= LMW || Y >= LMH) continue;
+      const j = Y * LMW + X; if (!solidS[j]) m = Math.max(m, copy[j]);
+    }
+    LM[i] = m;
+  }
+}
+function lampAt(x, y) {
+  const fx = x * LR - .5, fy = y * LR - .5;
+  let x0 = Math.floor(fx), y0 = Math.floor(fy); const tx = fx - x0, ty = fy - y0;
+  if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x0 >= LMW - 1) x0 = LMW - 2; if (y0 >= LMH - 1) y0 = LMH - 2;
+  const i = y0 * LMW + x0;
+  return (LM[i] * (1 - tx) + LM[i + 1] * tx) * (1 - ty) + (LM[i + LMW] * (1 - tx) + LM[i + LMW + 1] * tx) * ty;
+}
+let dyn = [], flick = 1, LAMPK = 1;
+function dynAt(x, y) {
+  let v = 0;
+  for (const d of dyn) { const dd = Math.hypot(x - d.x, y - d.y); if (dd < d.r) v += d.i * (1 - dd / d.r) ** 2; }
+  return v;
+}
+// 计算某点的 RGB 光照倍数（写入 LC）
+const LC = [1, 1, 1];
+function lightRGB(x, y) {
+  const l = lampAt(x, y) * flick * LAMPK, d = dyn.length ? dynAt(x, y) : 0;
+  LC[0] = AMB[0] + l * 1.0 + d * 1.1;
+  LC[1] = AMB[1] + l * .68 + d * .9;
+  LC[2] = AMB[2] + l * .36 + d * .55;
+}
+function px3(c, mr, mg, mb, f) {
+  let r = (c & 255) * mr, g = ((c >> 8) & 255) * mg, b = ((c >> 16) & 255) * mb;
+  if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
+  const k = 1 - f;
+  return (255 << 24) | ((b * k + FOG[2] * f) << 16) | ((g * k + FOG[1] * f) << 8) | (r * k + FOG[0] * f);
+}
+
+// ================= 粒子 =================
+let parts = [];
+function spawn(n, x, y, z, o) {
+  for (let i = 0; i < n && parts.length < 400; i++) {
+    const a = Math.random() * 6.283, s = rand(o.spd * .3, o.spd);
+    parts.push({ x, y, z, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(o.vz[0], o.vz[1]), life: rand(o.life * .5, o.life), max: o.life, col: o.col[Math.random() * o.col.length | 0], size: rand(o.size * .6, o.size), grav: o.grav, glow: o.glow, grow: o.grow || 0 });
+  }
+}
+const FX = {
+  spark: { spd: 1.5, vz: [.3, 1.6], life: .45, col: [[255, 230, 120], [255, 170, 60], [255, 255, 200]], size: .025, grav: 4, glow: true },
+  dust: { spd: .3, vz: [.05, .3], life: .9, col: [[196, 160, 110], [170, 135, 90]], size: .07, grav: -.1, glow: false, grow: .08 },
+  oil: { spd: 1.2, vz: [.2, 1.2], life: .6, col: [[40, 30, 25], [90, 60, 30]], size: .04, grav: 4, glow: false },
+  fire: { spd: 2.2, vz: [.2, 2], life: .55, col: [[255, 220, 110], [255, 140, 40], [255, 90, 30]], size: .06, grav: 1, glow: true },
+  debris: { spd: 2.5, vz: [.8, 2.4], life: 1.1, col: [[181, 101, 43], [90, 90, 95], [60, 60, 60]], size: .045, grav: 5, glow: false },
+  smoke: { spd: .2, vz: [.25, .5], life: 1.6, col: [[70, 64, 60], [95, 88, 80]], size: .1, grav: -.05, glow: false, grow: .12 }
+};
+function updateParts(dt) {
+  for (const p of parts) {
+    p.life -= dt; p.vz -= p.grav * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.size += p.grow * dt;
+    if (solid(p.x, p.y)) { p.x -= p.vx * dt; p.y -= p.vy * dt; p.vx *= -.3; p.vy *= -.3; }
+    if (p.z < 0) { p.z = 0; p.vz *= -.3; p.vx *= .6; p.vy *= .6; }
+  }
+  parts = parts.filter(p => p.life > 0);
+}
+// 屏幕上飘过的沙尘
+const sand = [];
+function resetSand(n) { sand.length = 0; for (let i = 0; i < n; i++) sand.push({ x: Math.random() * W, y: Math.random() * H, l: rand(2, 7), s: rand(25, 70), a: rand(.08, .3) }); }
+
 // ================= 渲染 =================
-const FOG = [205, 172, 122];
-const bgRow = new Uint32Array(H);
-for (let y = 0; y < H; y++) {
-  let r, g, b;
-  if (y < H / 2) { const t = y / (H / 2); r = 80 + (FOG[0] - 80) * t; g = 130 + (FOG[1] - 130) * t; b = 190 + (FOG[2] - 190) * t; }
-  else { const t = (y - H / 2) / (H / 2); r = FOG[0] + (176 - FOG[0]) * t; g = FOG[1] + (128 - FOG[1]) * t; b = FOG[2] + (76 - FOG[2]) * t; }
-  bgRow[y] = rgba(r | 0, g | 0, b | 0);
-}
-function shadePix(c, k, f) { // k 明暗, f 雾
-  const r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
-  return rgba(r * k * (1 - f) + FOG[0] * f, g * k * (1 - f) + FOG[1] * f, b * k * (1 - f) + FOG[2] * f);
-}
+const colAng = new Float32Array(W);
+for (let x = 0; x < W; x++) colAng[x] = Math.atan((2 * x / W - 1) * .66);
 function render() {
-  for (let y = 0; y < H; y++) buf.fill(bgRow[y], y * W, y * W + W);
   const c = camera();
+  // ---- 天空 ----
+  const TAU = Math.PI * 2;
+  for (let x = 0; x < W; x++) {
+    let u = ((P.a + colAng[x]) / TAU * SW) % SW; if (u < 0) u += SW; u |= 0;
+    for (let y = 0; y < SH; y++) buf[y * W + x] = curSky[y * SW + u];
+  }
+  // ---- 地面（逐行投射） ----
+  const rdx0 = c.dx - c.px, rdy0 = c.dy - c.py, rdx1 = c.dx + c.px, rdy1 = c.dy + c.py;
+  for (let y = H / 2; y < H; y++) {
+    const rowD = (H * .5) / (y - H / 2 + .5);
+    const stX = rowD * (rdx1 - rdx0) / W, stY = rowD * (rdy1 - rdy0) / W;
+    let fx = P.x + rowD * rdx0, fy = P.y + rowD * rdy0;
+    const fog = Math.min(.9, rowD / 16);
+    let o = y * W;
+    for (let x = 0; x < W; x++, fx += stX, fy += stY, o++) {
+      const t = curFloor[((fy * 64) & 63) * 64 + ((fx * 64) & 63)];
+      if ((x & 1) === 0) lightRGB(fx, fy);
+      buf[o] = px3(t, LC[0], LC[1], LC[2], fog);
+    }
+  }
   // ---- 墙：DDA 射线投射 ----
   for (let x = 0; x < W; x++) {
     const cam = 2 * x / W - 1, rdx = c.dx + c.px * cam, rdy = c.dy + c.py * cam;
@@ -517,19 +764,27 @@ function render() {
     }
     const perp = side === 0 ? sdx - ddx : sdy - ddy;
     zbuf[x] = perp;
-    const lh = H / perp | 0;
-    let y0 = (H - lh) >> 1, y1 = y0 + lh;
+    const lh = H / perp;
+    let y0 = Math.ceil((H - lh) / 2), y1 = Math.floor((H + lh) / 2);
     let wx = side === 0 ? P.y + perp * rdy : P.x + perp * rdx; wx -= Math.floor(wx);
-    let tx = wx * TS | 0;
-    if (side === 0 && rdx < 0) tx = TS - 1 - tx;
-    if (side === 1 && rdy > 0) tx = TS - 1 - tx;
-    const tex = WALL[hit] || WALL[1], k = side ? .72 : 1, fog = Math.min(.85, perp / 18);
-    const step = TS / lh; let ty = 0;
-    if (y0 < 0) { ty = -y0 * step; y0 = 0; }
+    let tx = wx * WT | 0;
+    if (side === 0 && rdx < 0) tx = WT - 1 - tx;
+    if (side === 1 && rdy > 0) tx = WT - 1 - tx;
+    const tex = wallVariant(hit || 1, mx, my);
+    const sk = side ? .78 : 1, fog = Math.min(.88, perp / 16);
+    const bk = perp - .03; lightRGB(P.x + rdx * bk, P.y + rdy * bk);
+    const glow = hit === 5 ? 1.4 : 1;
+    const mr = LC[0] * sk * glow, mg = LC[1] * sk * glow, mb = LC[2] * sk * glow;
+    const step = WT / lh; let ty = (y0 - (H - lh) / 2) * step;
+    if (y0 < 0) { ty += -y0 * step; y0 = 0; }
     if (y1 > H) y1 = H;
-    for (let y = y0; y < y1; y++, ty += step) buf[y * W + x] = shadePix(tex[((ty | 0) & 63) * TS + tx], k, fog);
+    for (let y = y0; y < y1; y++, ty += step) {
+      // 墙脚阴影
+      const ao = ty > 112 ? 1 - (ty - 112) / 40 : 1;
+      buf[y * W + x] = px3(tex[((ty | 0) & 127) * WT + tx], mr * ao, mg * ao, mb * ao, fog);
+    }
   }
-  // ---- 精灵：按距离从远到近 ----
+  // ---- 精灵 + 粒子：从远到近 ----
   const inv = 1 / (c.px * c.dy - c.dx * c.py);
   const list = [];
   for (const e of ents) {
@@ -537,18 +792,44 @@ function render() {
     const tx = inv * (c.dy * sx - c.dx * sy), ty = inv * (-c.py * sx + c.px * sy);
     if (ty > .15) list.push({ e, tx, ty });
   }
+  for (const p of parts) {
+    const sx = p.x - P.x, sy = p.y - P.y;
+    const tx = inv * (c.dy * sx - c.dx * sy), ty = inv * (-c.py * sx + c.px * sy);
+    if (ty > .1) list.push({ p, tx, ty });
+  }
   list.sort((a, b) => b.ty - a.ty);
-  for (const { e, tx, ty } of list) {
+  for (const it of list) {
+    const { tx, ty } = it, scrX = (W / 2) * (1 + tx / ty), full = Math.abs(H / ty), fog = Math.min(.88, ty / 16);
+    if (it.p) {
+      const p = it.p, sz = Math.max(1, p.size * full), cy = H / 2 + (.5 - p.z) * full;
+      const xa = Math.max(0, scrX - sz / 2 | 0), xb = Math.min(W, scrX + sz / 2 + 1 | 0);
+      const ya = Math.max(0, cy - sz / 2 | 0), yb = Math.min(H, cy + sz / 2 + 1 | 0);
+      const fade = Math.min(1, p.life / p.max * 2);
+      let col;
+      if (p.glow) col = rgba(p.col[0], p.col[1], p.col[2]);
+      else { lightRGB(p.x, p.y); col = px3(rgba(p.col[0], p.col[1], p.col[2]), LC[0], LC[1], LC[2], fog); }
+      const cr = col & 255, cg = (col >> 8) & 255, cb = (col >> 16) & 255;
+      for (let x = xa; x < xb; x++) {
+        if (ty >= zbuf[x]) continue;
+        for (let y = ya; y < yb; y++) {
+          const o = y * W + x, d = buf[o], a = p.glow ? fade : fade * .75;
+          buf[o] = rgba((d & 255) * (1 - a) + cr * a, ((d >> 8) & 255) * (1 - a) + cg * a, ((d >> 16) & 255) * (1 - a) + cb * a);
+        }
+      }
+      continue;
+    }
+    const e = it.e;
     let tex;
     if (e.enemy) {
       const fr = e.dead ? 4 : e.hurtT > 0 ? 3 : e.fireT > 0 ? 2 : ((e.anim | 0) % 2);
       tex = SPR[e.kind][fr];
-    } else tex = SPR[e.kind];
-    const scale = e.scale || 1;
-    const scrX = (W / 2) * (1 + tx / ty) | 0;
-    const full = Math.abs(H / ty), size = full * scale;
+    } else if (e.kind === 'lamp') tex = SPR.lamp[(now * 9 + e.x * 3) % 3 | 0];
+    else tex = SPR[e.kind];
+    let mr = 1, mg = 1, mb = 1;
+    if (!e.emissive) { lightRGB(e.x, e.y); mr = LC[0]; mg = LC[1]; mb = LC[2]; }
+    const scale = e.scale || 1, size = full * scale;
     const yEnd = (H + full) / 2, yStart = yEnd - size;
-    const x0 = scrX - size / 2, fog = Math.min(.85, ty / 18);
+    const x0 = scrX - size / 2;
     const xa = Math.max(0, x0 | 0), xb = Math.min(W, (x0 + size) | 0);
     const ya = Math.max(0, yStart | 0), yb = Math.min(H, yEnd | 0);
     for (let x = xa; x < xb; x++) {
@@ -557,27 +838,57 @@ function render() {
       for (let y = ya; y < yb; y++) {
         const p = tex[(((y - yStart) / size * TS) | 0) * TS + tcol];
         if ((p >>> 24) < 128) continue;
-        buf[y * W + x] = shadePix(p, 1, fog);
+        buf[y * W + x] = px3(p, mr, mg, mb, e.emissive ? fog * .5 : fog);
       }
     }
   }
   ctx.putImageData(img, 0, 0);
+  // 飘沙
+  for (const s of sand) { ctx.fillStyle = `rgba(235,205,150,${s.a})`; ctx.fillRect(s.x, s.y, s.l, 1); }
   drawGun();
   if (showMap) drawMiniMap();
 }
+// 预先画好武器（普通 / 被枪口火光照亮 两个版本）
+function makeGun(lit) {
+  const c = document.createElement('canvas'); c.width = 90; c.height = 80; const g = c.getContext('2d');
+  // 枪管与套筒
+  g.fillStyle = '#1e1f22'; g.fillRect(36, 0, 18, 46);
+  g.fillStyle = '#3c3f45'; g.fillRect(38, 0, 6, 46);
+  g.fillStyle = '#5b6068'; g.fillRect(39, 0, 2, 46);
+  g.fillStyle = '#111'; g.fillRect(42, 0, 6, 4);
+  g.fillStyle = '#2a2c30'; g.fillRect(43, 4, 4, 3);
+  for (let y = 26; y < 42; y += 4) { g.fillStyle = '#121315'; g.fillRect(36, y, 18, 1); }
+  // 机匣
+  g.fillStyle = '#17181a'; g.fillRect(28, 40, 34, 18);
+  g.fillStyle = '#34373c'; g.fillRect(28, 40, 34, 3);
+  // 握把
+  g.fillStyle = '#6b3f1f'; g.fillRect(36, 56, 18, 24);
+  g.fillStyle = '#8a5530'; g.fillRect(38, 58, 4, 22);
+  for (let y = 60; y < 80; y += 4) { g.fillStyle = '#4e2c14'; g.fillRect(36, y, 18, 1); }
+  // 双手
+  g.fillStyle = '#b97a4f'; g.fillRect(20, 54, 18, 26); g.fillRect(52, 58, 18, 22);
+  g.fillStyle = '#d69a6c'; g.fillRect(22, 56, 14, 4); g.fillRect(54, 60, 14, 4);
+  g.fillStyle = '#8c5634'; g.fillRect(20, 70, 18, 2); g.fillRect(52, 72, 18, 2);
+  g.fillStyle = '#3d4a2a'; g.fillRect(14, 72, 26, 8); g.fillRect(50, 74, 26, 6);
+  if (lit === 'dark') { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(12,6,18,.85)'; g.fillRect(0, 0, 90, 80); }
+  if (lit === true) { g.globalCompositeOperation = 'source-atop'; const gr = g.createRadialGradient(45, 0, 0, 45, 0, 70); gr.addColorStop(0, 'rgba(255,200,110,.75)'); gr.addColorStop(1, 'rgba(255,170,80,.1)'); g.fillStyle = gr; g.fillRect(0, 0, 90, 80); }
+  return c;
+}
+const GUN = makeGun(false), GUN_LIT = makeGun(true), GUN_DARK = makeGun('dark');
 function drawGun() {
   const bx = Math.sin(P.bob) * 4, by = Math.abs(Math.cos(P.bob)) * 3 + P.kick * 10;
-  const cx = 168 + bx, top = 140 + by;
+  const gx = 160 - 45 + 8 + bx, gy = H - 84 + by;
   if (P.flashT > 0) {
-    ctx.fillStyle = '#fff6b0'; ctx.beginPath(); ctx.arc(cx + 2, top - 6, 14, 0, 7); ctx.fill();
-    ctx.fillStyle = '#ff9d2a'; ctx.beginPath(); ctx.arc(cx + 2, top - 6, 8, 0, 7); ctx.fill();
+    const fx = gx + 45, fy = gy - 4;
+    const gr = ctx.createRadialGradient(fx, fy, 0, fx, fy, 22);
+    gr.addColorStop(0, 'rgba(255,255,220,1)'); gr.addColorStop(.35, 'rgba(255,190,70,.9)'); gr.addColorStop(1, 'rgba(255,120,30,0)');
+    ctx.fillStyle = gr; ctx.fillRect(fx - 22, fy - 22, 44, 44);
   }
-  ctx.fillStyle = '#2b2b2e'; ctx.fillRect(cx - 6, top, 16, 34);
-  ctx.fillStyle = '#4a4a50'; ctx.fillRect(cx - 4, top, 4, 34);
-  ctx.fillStyle = '#1b1b1d'; ctx.fillRect(cx - 12, top + 26, 28, 20);
-  ctx.fillStyle = '#7a4a24'; ctx.fillRect(cx - 4, top + 40, 14, 22);
-  ctx.fillStyle = '#c98a5a'; ctx.fillRect(cx - 14, top + 44, 12, 18); ctx.fillRect(cx + 10, top + 46, 12, 16);
-  ctx.fillStyle = '#8c5a35'; ctx.fillRect(cx - 14, top + 56, 36, 6);
+  ctx.drawImage(P.flashT > 0 ? GUN_LIT : GUN, gx | 0, gy | 0);
+  // 暗处时武器也变暗
+  lightRGB(P.x, P.y);
+  const dark = 1 - Math.min(1, (LC[0] + LC[1] + LC[2]) / 3);
+  if (dark > 0.02 && P.flashT <= 0) { ctx.globalAlpha = Math.min(.85, dark); ctx.drawImage(GUN_DARK, gx | 0, gy | 0); ctx.globalAlpha = 1; }
 }
 function drawMiniMap() {
   const s = 3, ox = W - MW * s - 4, oy = 4;
@@ -618,8 +929,8 @@ $('startBtn').onclick = begin;
 $('endBtn').onclick = () => { endAction && endAction(); begin(); };
 
 let last = performance.now();
-function loop(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+function loop(ts) {
+  const dt = Math.min(.05, (ts - last) / 1000); last = ts; now = ts / 1000;
   if (running) update(dt);
   if (toastT > 0 && (toastT -= dt) <= 0) $('toast').style.opacity = 0;
   render();
