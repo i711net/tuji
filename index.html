@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>沙暴突击 · 复古3D射击</title>
-<meta name="claude:search" content="沙暴突击是一款网页版复古伪3D第一人称射击游戏，用射线投射算法绘制沙漠古城的砂岩墙、铁门和出口。玩家用键盘鼠标或手机触屏移动、转向、开火，消灭机器人和无人机，拾取血包弹药，找到出口通关，共两关。类似90年代老式FPS的像素风格。">
+<meta name="claude:search" content="沙暴突击是一款网页版复古伪3D第一人称射击游戏，用射线投射算法绘制沙漠古城的砂岩墙、铁门和出口。玩家用键盘鼠标或手机触屏移动、转向、开火，消灭机器人和无人机，拾取血包弹药，用钥匙卡打开红门蓝门，滑动铁门会自动关闭，找到出口通关，共两关。类似90年代老式FPS的像素风格。">
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #game{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,160vh);height:min(62.5vw,100vh);background:#000}
@@ -30,6 +30,7 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 #stick{position:absolute;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);display:none}
 #knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(255,255,255,.45)}
 #fire{position:absolute;right:5%;bottom:18%;width:min(20vw,110px);height:min(20vw,110px);border-radius:50%;background:rgba(255,80,50,.55);border:3px solid rgba(255,255,255,.6);font-weight:900;font-size:clamp(14px,3vw,22px);color:#fff;display:flex;align-items:center;justify-content:center;pointer-events:auto}
+#use{position:absolute;right:calc(7% + min(20vw,110px));bottom:12%;width:min(13vw,70px);height:min(13vw,70px);border-radius:50%;background:rgba(80,160,255,.5);border:3px solid rgba(255,255,255,.6);font-weight:900;font-size:clamp(12px,2.4vw,17px);color:#fff;display:flex;align-items:center;justify-content:center;pointer-events:auto}
 #hint{position:absolute;left:3%;bottom:18%;font-size:12px;opacity:.6;pointer-events:none}
 </style>
 </head>
@@ -45,16 +46,18 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
     <span>弹药 <b id="ammo">30</b></span>
     <span>击杀 <b id="kills">0/0</b></span>
     <span>第 <b id="lvl">1</b> 关</span>
+    <span id="keyHud"></span>
   </div>
   <div id="touch" class="hidden">
     <div id="stick"><div id="knob"></div></div>
     <div id="fire">开火</div>
+    <div id="use">开门</div>
     <div id="hint">左半屏：移动　右半屏：拖动转向</div>
   </div>
   <div id="menu" class="screen">
     <h1>沙暴突击</h1>
     <p>沙漠古城被失控的机器人占领了。清理敌人，找到绿色的「出口」墙。</p>
-    <p class="keys">电脑：WASD 移动 · 鼠标转向 · 左键/空格 开火 · ←→ 也能转向 · M 小地图<br>手机：左半屏摇杆移动 · 右半屏拖动转向 · 右下角开火（建议横屏）<br>撞到铁门会自动打开</p>
+    <p class="keys">电脑：WASD 移动 · 鼠标转向 · 左键/空格 开火 · ←→ 也能转向 · E 开门 · M 小地图<br>手机：左半屏摇杆移动 · 右半屏拖动转向 · 右下角开火、开门（建议横屏）<br>铁门撞上去或按开门都能打开，几秒后自动关上；红门、蓝门要先找到同色钥匙卡</p>
     <button class="btn" id="startBtn">开始游戏</button>
   </div>
   <div id="endScreen" class="screen hidden">
@@ -157,7 +160,7 @@ WALL[3] = [makeTex(g => { // 木箱
   g.strokeStyle = 'rgba(255,220,160,.2)'; g.lineWidth = 2; g.beginPath(); g.moveTo(10, 4); g.lineTo(124, 118); g.stroke();
   g.fillStyle = '#c9c9c9'; [[5, 5], [119, 5], [5, 119], [119, 119]].forEach(([x, y]) => g.fillRect(x, y, 4, 4));
 }, WT)];
-WALL[4] = [makeTex(g => { // 铁门
+function drawDoor(g, band, label) { // 铁门
   const gr = g.createLinearGradient(0, 0, WT, 0); gr.addColorStop(0, '#5d6266'); gr.addColorStop(.5, '#8a9095'); gr.addColorStop(1, '#5d6266');
   g.fillStyle = gr; g.fillRect(0, 0, WT, WT);
   for (let x = 8; x < WT; x += 20) { g.fillStyle = '#4a4f53'; g.fillRect(x, 0, 6, WT); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x + 6, 0, 1, WT); }
@@ -166,7 +169,17 @@ WALL[4] = [makeTex(g => { // 铁门
   g.fillStyle = '#cfd3d6'; g.fillRect(0, 0, WT, 5); g.fillRect(0, 123, WT, 5);
   g.fillStyle = '#3a3e41'; for (let x = 6; x < WT; x += 14) { g.fillRect(x, 10, 3, 3); g.fillRect(x, 115, 3, 3); }
   wnoise(g, 1200, .18, WT);
-}, WT)];
+  if (band) {
+    g.fillStyle = band; g.fillRect(0, 50, WT, 28);
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 74, WT, 4);
+    g.fillStyle = '#222'; g.fillRect(48, 34, 32, 60);
+    g.fillStyle = band; g.fillRect(52, 38, 24, 52);
+    g.fillStyle = '#fff'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center'; g.fillText(label, 64, 70);
+  }
+}
+WALL[4] = [makeTex(g => drawDoor(g), WT)];
+WALL[6] = [makeTex(g => drawDoor(g, '#c22a2a', '红'), WT)];
+WALL[7] = [makeTex(g => drawDoor(g, '#2a5fd0', '蓝'), WT)];
 WALL[5] = [makeTex(g => { // 出口
   g.fillStyle = '#24552e'; g.fillRect(0, 0, WT, WT);
   g.fillStyle = '#163a1d'; g.fillRect(0, 0, WT, 8); g.fillRect(0, 120, WT, 8);
@@ -293,6 +306,15 @@ const SPR = {
   barrel: makeTex(g => { g.fillStyle = '#3d6b8a'; g.fillRect(14, 8, 36, 56); g.fillStyle = '#2a4b61'; g.fillRect(14, 18, 36, 4); g.fillRect(14, 48, 36, 4); g.fillStyle = '#5c8fb2'; g.fillRect(18, 8, 4, 56); })
 };
 
+function keyCard(col) {
+  return makeTex(g => {
+    g.fillStyle = col; g.fillRect(14, 24, 36, 26);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(14, 24, 36, 4);
+    g.fillStyle = '#111'; g.fillRect(18, 34, 16, 4); g.fillStyle = '#e8c547'; g.fillRect(38, 32, 8, 10);
+    g.fillStyle = '#fff'; g.fillRect(18, 42, 24, 2);
+  });
+}
+SPR.keyred = keyCard('#e0302c'); SPR.keyblue = keyCard('#2f6ae0');
 SPR.lamp = [0, 1, 2].map(f => makeTex(g => { // 火盆
   g.fillStyle = '#6e5a44'; g.fillRect(24, 40, 16, 24); g.fillStyle = '#8a7358'; g.fillRect(26, 40, 4, 24);
   g.fillStyle = '#4e3f30'; g.fillRect(20, 60, 24, 4);
@@ -305,7 +327,7 @@ SPR.lamp = [0, 1, 2].map(f => makeTex(g => { // 火盆
 }));
 
 // ================= 关卡 =================
-// # 砂岩  B 砖墙  C 木箱  D 铁门  X 出口
+// # 砂岩  B 砖墙  C 木箱  D 铁门  R 红门  U 蓝门  X 出口  r 红钥匙卡  u 蓝钥匙卡
 // P 玩家  e 机器人  d 无人机  h 血包  a 弹药  c 仙人掌  b 油桶
 const LEVELS = [
 { name: '沙城外围', map: [
@@ -325,19 +347,19 @@ const LEVELS = [
 "#.e...#.......#..h..e..#",
 "#.....####D####........#",
 "#..h..#.......#........#",
-"#.....D...e...#####D####",
+"#.....D...e...#####R####",
 "#.....#.......#........#",
 "###D###...a...#..e.....#",
 "#.....#.......#........#",
-"#..e..#.......D.....a..#",
+"#..e..#.......R.....a..#",
 "#.....#..c....#........#",
-"#....h#.......#........X",
+"#r...h#.......#........X",
 "########################"]},
 { name: '古城核心', map: [
 "BBBBBBBBBBBBBBBBBBBBBBBB",
 "B......B.....d.....B...B",
 "B..P...B...........D.a.B",
-"B......D....CC.....B...B",
+"B......D....CC.....B..rB",
 "B..b...B....CC..e..BBDBB",
 "BBBDBBBB...........B...B",
 "B......B..e....d...B.e.B",
@@ -350,30 +372,31 @@ const LEVELS = [
 "B.a....B...........B...B",
 "B...d..D...CC..CC..D.d.B",
 "B......B...CC..CC..B...B",
-"BBBDBBBB..e.....e..BBDBB",
+"BBBRBBBB..e.....e..BBUBB",
 "B......B...........B...B",
 "B..e...B.....h.....B.e.B",
 "B......BBBBBDBBBBBBB...B",
-"B.h....D.....d.....D...B",
+"B.h....R.....d.....U...B",
 "B..a...B..e.....a..B..eB",
-"B......B...........B...X",
+"B.u....B...........B...X",
 "BBBBBBBBBBBBBBBBBBBBBBBB"]}
 ];
-const WALLCH = { '#': 1, 'B': 2, 'C': 3, 'D': 4, 'X': 5 };
+const WALLCH = { '#': 1, 'B': 2, 'C': 3, 'D': 4, 'X': 5, 'R': 6, 'U': 7 };
+const KEYNAME = { red: '红色', blue: '蓝色' };
 // 每关的光照/天空/地面
 Object.assign(LEVELS[0], { theme: 'day', floor: 'sand', amb: [.84, .79, .72], fog: [214, 186, 140], dust: 50, lampK: .45,
   lamps: [[4, 4], [10, 4], [18, 8], [4, 12], [12, 16], [18, 19], [4, 21], [21, 22], [12, 9], [17, 2]] });
 Object.assign(LEVELS[1], { theme: 'dusk', floor: 'paved', amb: [.5, .38, .46], fog: [130, 78, 84], dust: 110, lampK: 1,
   lamps: [[5, 1], [10, 2], [17, 8], [4, 13], [13, 17], [21, 8], [21, 21], [4, 20], [13, 9], [5, 6], [22, 1], [22, 13], [9, 22], [17, 13]] });
 
-let booms = [];
+let booms = [], doors = new Map();
 let map, MW, MH, ents, P, levelIdx = 0, totalEnemies = 0, kills = 0, levelTime = 0;
 let running = false, showMap = false;
 
 function loadLevel(i, keepStats) {
   const L = LEVELS[i];
   MH = L.map.length; MW = L.map[0].length;
-  map = []; ents = [];
+  map = []; ents = []; doors = new Map();
   const hp = keepStats && P ? P.hp : 100, ammo = keepStats && P ? P.ammo : 30;
   for (let y = 0; y < MH; y++) {
     map.push([]);
@@ -381,13 +404,16 @@ function loadLevel(i, keepStats) {
       const ch = L.map[y][x];
       map[y].push(WALLCH[ch] || 0);
       const cx = x + .5, cy = y + .5;
-      if (ch === 'P') P = { x: cx, y: cy, a: 0, hp, ammo, cd: 0, kick: 0, bob: 0, flashT: 0 };
+      if (ch === 'P') P = { x: cx, y: cy, a: 0, hp, ammo, cd: 0, kick: 0, bob: 0, flashT: 0, keys: {} };
       if (ch === 'e') ents.push({ kind: 'robot', x: cx, y: cy, hp: 60, speed: 1.3, cd: rand(1, 2), alert: false, fireT: 0, hurtT: 0, anim: 0, dead: false, enemy: true });
       if (ch === 'd') ents.push({ kind: 'drone', x: cx, y: cy, hp: 35, speed: 2.2, cd: rand(.8, 1.6), alert: false, fireT: 0, hurtT: 0, anim: 0, dead: false, enemy: true });
       if (ch === 'h') ents.push({ kind: 'health', x: cx, y: cy, scale: .45 });
       if (ch === 'a') ents.push({ kind: 'ammo', x: cx, y: cy, scale: .45 });
       if (ch === 'c') ents.push({ kind: 'cactus', x: cx, y: cy, scale: .9 });
       if (ch === 'b') ents.push({ kind: 'barrel', x: cx, y: cy, scale: .6 });
+      if (ch === 'r') ents.push({ kind: 'keyred', key: 'red', x: cx, y: cy, scale: .4, emissive: true });
+      if (ch === 'u') ents.push({ kind: 'keyblue', key: 'blue', x: cx, y: cy, scale: .4, emissive: true });
+      if (ch === 'D' || ch === 'R' || ch === 'U') doors.set(y * MW + x, { x, y, open: 0, state: 'closed', t: 0, msgT: 0, key: ch === 'R' ? 'red' : ch === 'U' ? 'blue' : null, unlocked: false });
     }
   }
   // 朝向最开阔的方向
@@ -408,7 +434,45 @@ function loadLevel(i, keepStats) {
   updateHUD();
 }
 const tile = (x, y) => (x < 0 || y < 0 || x >= MW || y >= MH) ? 1 : map[y | 0][x | 0];
-const solid = (x, y) => tile(x, y) !== 0;
+const isDoor = t => t === 4 || t === 6 || t === 7;
+const doorAt = (x, y) => doors.get((y | 0) * MW + (x | 0));
+const solid = (x, y) => { const t = tile(x, y); if (!t) return false; if (isDoor(t)) { const d = doorAt(x, y); return !d || d.open < .9; } return true; };
+// 开门：钥匙门需要对应钥匙卡
+function openDoor(d, byPlayer) {
+  if (d.key && !d.unlocked) {
+    if (!byPlayer) return;
+    if (P.keys[d.key]) { d.unlocked = true; toast(`用${KEYNAME[d.key]}钥匙卡开锁`); }
+    else { if (d.msgT <= 0) { toast(`需要${KEYNAME[d.key]}钥匙卡`); SND.locked(); d.msgT = 1.2; } return; }
+  }
+  if (d.state === 'closed' || d.state === 'closing') { d.state = 'opening'; SND.door(); }
+  else if (d.state === 'open') d.t = 4;
+}
+function doorOccupied(d) {
+  const cx = d.x + .5, cy = d.y + .5;
+  if (Math.abs(P.x - cx) < .75 && Math.abs(P.y - cy) < .75) return true;
+  for (const e of ents) if (e.enemy && !e.dead && Math.abs(e.x - cx) < .75 && Math.abs(e.y - cy) < .75) return true;
+  return false;
+}
+function updateDoors(dt) {
+  for (const d of doors.values()) {
+    d.msgT -= dt;
+    if (d.state === 'opening') { d.open += dt * 2; if (d.open >= 1) { d.open = 1; d.state = 'open'; d.t = 4; } }
+    else if (d.state === 'open') { d.t -= dt; if (d.t <= 0) { if (doorOccupied(d)) d.t = 1; else { d.state = 'closing'; SND.doorClose(); } } }
+    else if (d.state === 'closing') {
+      if (doorOccupied(d)) { d.state = 'opening'; continue; }
+      d.open -= dt * 2; if (d.open <= 0) { d.open = 0; d.state = 'closed'; }
+    }
+  }
+}
+// 按 E / 开门按钮：打开面前的门
+function useAhead() {
+  for (const k of [.6, 1.1, 1.6]) {
+    const x = P.x + Math.cos(P.a) * k, y = P.y + Math.sin(P.a) * k, t = tile(x, y);
+    if (isDoor(t)) { openDoor(doorAt(x, y), true); return; }
+    if (t === 5) { levelDone(); return; }
+    if (t) break;
+  }
+}
 
 // ================= 声音（合成） =================
 let AC = null;
@@ -436,7 +500,9 @@ const SND = {
   die: () => { noiseSnd(.5, .4, 600); tone(200, 30, .5, 'sawtooth', .1); },
   hurt: () => tone(160, 60, .2, 'triangle', .3),
   pick: () => { tone(600, 600, .07, 'square', .08); setTimeout(() => tone(900, 900, .09, 'square', .08), 70); },
-  door: () => { noiseSnd(.4, .25, 300); tone(90, 60, .4, 'sine', .2); },
+  door: () => { noiseSnd(.5, .22, 260); tone(70, 110, .5, 'sawtooth', .06); },
+  doorClose: () => { noiseSnd(.45, .2, 240); tone(110, 60, .45, 'sawtooth', .06); setTimeout(() => noiseSnd(.15, .35, 500), 430); },
+  locked: () => { tone(160, 150, .12, 'square', .1); setTimeout(() => tone(120, 110, .18, 'square', .1), 130); },
   win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, f, .18, 'square', .1), i * 120))
 };
 
@@ -448,13 +514,14 @@ function updateHUD() {
   $('hp').textContent = Math.max(0, Math.ceil(P.hp)); $('hp').className = P.hp <= 30 ? 'low' : '';
   $('ammo').textContent = P.ammo; $('ammo').className = P.ammo <= 5 ? 'low' : '';
   $('kills').textContent = `${kills}/${totalEnemies}`; $('lvl').textContent = levelIdx + 1;
+  $('keyHud').innerHTML = (P.keys.red ? '<b style="color:#ff5a55">红卡</b> ' : '') + (P.keys.blue ? '<b style="color:#6f9dff">蓝卡</b>' : '');
 }
 
 // ================= 输入 =================
 const keys = {};
 let mouseDX = 0, firing = false;
 const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') { firing = true; e.preventDefault(); } if (e.code === 'KeyM') showMap = !showMap; });
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') { firing = true; e.preventDefault(); } if (e.code === 'KeyM') showMap = !showMap; if (e.code === 'KeyE' && running) useAhead(); });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space') firing = false; });
 cv.addEventListener('mousedown', e => {
   if (!running) return;
@@ -507,6 +574,7 @@ gameEl.addEventListener('touchmove', onTouchMove, { passive: false });
 gameEl.addEventListener('touchend', onTouchEnd); gameEl.addEventListener('touchcancel', onTouchEnd);
 $('fire').addEventListener('touchstart', e => { firing = true; e.preventDefault(); }, { passive: false });
 $('fire').addEventListener('touchend', e => { firing = false; e.preventDefault(); });
+$('use').addEventListener('touchstart', e => { if (running) useAhead(); e.preventDefault(); }, { passive: false });
 
 // ================= 逻辑 =================
 function tryMove(o, nx, ny, isPlayer) {
@@ -514,9 +582,10 @@ function tryMove(o, nx, ny, isPlayer) {
   const check = (x, y) => {
     for (const [ox, oy] of [[-r, -r], [r, -r], [-r, r], [r, r]]) {
       const tx = (x + ox) | 0, ty = (y + oy) | 0, t = tile(tx, ty);
-      if (t === 4) { map[ty][tx] = 0; SND.door(); if (isPlayer) toast('门开了'); return false; }
+      if (!t) continue;
+      if (isDoor(t)) { const d = doorAt(tx, ty); if (d.open >= .9) continue; openDoor(d, isPlayer); return false; }
       if (t === 5 && isPlayer) { levelDone(); return false; }
-      if (t) return false;
+      return false;
     }
     return true;
   };
@@ -613,7 +682,12 @@ function update(dt) {
       else { P.ammo += 15; toast('+15 弹药'); }
       e.taken = true; SND.pick(); flash('rgba(255,220,90,.35)', 1); updateHUD();
     }
+    if (e.key && !e.taken && Math.hypot(e.x - P.x, e.y - P.y) < .6) {
+      P.keys[e.key] = true; e.taken = true; SND.pick(); toast(`拿到${KEYNAME[e.key]}钥匙卡`);
+      flash(e.key === 'red' ? 'rgba(255,60,60,.35)' : 'rgba(60,120,255,.35)', 1); updateHUD();
+    }
   }
+  updateDoors(dt);
   ents = ents.filter(e => !e.taken);
   // 敌人
   for (const e of ents) {
@@ -758,11 +832,20 @@ function render() {
     let stepX, stepY, sdx, sdy, side = 0, hit = 0;
     if (rdx < 0) { stepX = -1; sdx = (P.x - mx) * ddx; } else { stepX = 1; sdx = (mx + 1 - P.x) * ddx; }
     if (rdy < 0) { stepY = -1; sdy = (P.y - my) * ddy; } else { stepY = 1; sdy = (my + 1 - P.y) * ddy; }
+    let dDist = -1, dWx = 0;
     for (let i = 0; i < 64 && !hit; i++) {
       if (sdx < sdy) { sdx += ddx; mx += stepX; side = 0; } else { sdy += ddy; my += stepY; side = 1; }
       hit = tile(mx, my);
+      if (hit === 4 || hit === 6 || hit === 7) { // 门板在格子正中，按开启程度向一侧滑开
+        const d = doorAt(mx, my);
+        let dist, w;
+        if (side === 0) { dist = sdx - ddx * .5; w = P.y + dist * rdy; if (Math.floor(w) !== my) { hit = 0; continue; } w -= my; }
+        else { dist = sdy - ddy * .5; w = P.x + dist * rdx; if (Math.floor(w) !== mx) { hit = 0; continue; } w -= mx; }
+        if (w < d.open) { hit = 0; continue; }
+        dDist = dist; dWx = w - d.open;
+      }
     }
-    const perp = side === 0 ? sdx - ddx : sdy - ddy;
+    const perp = dDist >= 0 ? dDist : side === 0 ? sdx - ddx : sdy - ddy;
     zbuf[x] = perp;
     const lh = H / perp;
     let y0 = Math.ceil((H - lh) / 2), y1 = Math.floor((H + lh) / 2);
@@ -770,6 +853,7 @@ function render() {
     let tx = wx * WT | 0;
     if (side === 0 && rdx < 0) tx = WT - 1 - tx;
     if (side === 1 && rdy > 0) tx = WT - 1 - tx;
+    if (dDist >= 0) tx = Math.min(WT - 1, dWx * WT | 0);
     const tex = wallVariant(hit || 1, mx, my);
     const sk = side ? .78 : 1, fog = Math.min(.88, perp / 16);
     const bk = perp - .03; lightRGB(P.x + rdx * bk, P.y + rdy * bk);
@@ -893,8 +977,8 @@ function drawGun() {
 function drawMiniMap() {
   const s = 3, ox = W - MW * s - 4, oy = 4;
   ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(ox - 2, oy - 2, MW * s + 4, MH * s + 4);
-  const col = ['', '#c99a5b', '#a5543a', '#9b6a35', '#9aa0a6', '#5f5'];
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (map[y][x]) { ctx.fillStyle = col[map[y][x]]; ctx.fillRect(ox + x * s, oy + y * s, s, s); }
+  const col = ['', '#c99a5b', '#a5543a', '#9b6a35', '#9aa0a6', '#5f5', '#e33', '#38f'];
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (map[y][x]) { const t = map[y][x]; if (isDoor(t) && doorAt(x, y).open > .5) continue; ctx.fillStyle = col[t]; ctx.fillRect(ox + x * s, oy + y * s, s, s); }
   for (const e of ents) if (e.enemy && !e.dead) { ctx.fillStyle = '#f33'; ctx.fillRect(ox + e.x * s - 1, oy + e.y * s - 1, 2, 2); }
   ctx.fillStyle = '#fff'; ctx.fillRect(ox + P.x * s - 1, oy + P.y * s - 1, 3, 3);
   ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(ox + P.x * s, oy + P.y * s); ctx.lineTo(ox + (P.x + Math.cos(P.a) * 2) * s, oy + (P.y + Math.sin(P.a) * 2) * s); ctx.stroke();
