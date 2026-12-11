@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>沙暴突击 · 复古3D射击</title>
-<meta name="claude:search" content="沙暴突击是一款网页版复古伪3D第一人称射击游戏，用射线投射算法绘制沙漠古城的砂岩墙、铁门和出口。玩家用键盘鼠标或手机触屏移动、转向、开火，消灭机器人和无人机，拾取血包弹药，用钥匙卡打开红门蓝门，滑动铁门会自动关闭，找到出口通关，共两关。类似90年代老式FPS的像素风格。">
+<meta name="claude:search" content="沙暴突击是一款网页版复古伪3D第一人称射击游戏，用射线投射算法绘制沙漠古城的砂岩墙、铁门和出口。玩家用键盘鼠标或手机触屏移动、转向、开火，消灭机器人和无人机，拾取血包弹药，用钥匙卡打开红门蓝门，滑动铁门会自动关闭，找到出口通关，共五关，最后一关有Boss，可选已解锁的关卡。类似90年代老式FPS的像素风格。">
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #game{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,160vh);height:min(62.5vw,100vh);background:#000}
@@ -16,6 +16,9 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 #hud{position:absolute;left:0;right:0;bottom:0;display:flex;gap:4%;justify-content:center;padding:.6em 0;font-weight:800;font-size:clamp(12px,2.4vw,22px);text-shadow:0 2px 0 #000,0 0 6px #000;background:linear-gradient(transparent,rgba(0,0,0,.55));pointer-events:none}
 #hud b{color:#ffd15c}
 #hud .low{color:#ff5a4a}
+#bossBar{position:absolute;top:4%;left:50%;transform:translateX(-50%);width:min(60%,420px);text-align:center;font-weight:800;font-size:clamp(11px,2vw,15px);text-shadow:0 2px 0 #000;pointer-events:none}
+#bossBar div{height:10px;margin-top:4px;background:rgba(0,0,0,.6);border:2px solid #ddd;border-radius:3px;overflow:hidden}
+#bossBar i{display:block;height:100%;width:100%;background:linear-gradient(#ff5a3a,#a8160c)}
 #toast{position:absolute;top:12%;left:0;right:0;text-align:center;font-weight:800;font-size:clamp(14px,3vw,28px);text-shadow:0 2px 0 #000;pointer-events:none;opacity:0;transition:opacity .3s}
 #vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.5))}
 #flash{position:absolute;inset:0;pointer-events:none;opacity:0}
@@ -24,6 +27,9 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
 .screen p{margin:.3em 0;color:#f1dcb8;font-size:clamp(12px,2.2vw,18px);line-height:1.6}
 .screen .keys{opacity:.85;font-size:clamp(11px,1.8vw,15px)}
 .btn{margin-top:1em;padding:.6em 2.2em;font-size:clamp(16px,3vw,24px);font-weight:800;color:#2b1405;background:#ffcf6a;border:0;border-radius:10px;cursor:pointer;box-shadow:0 5px 0 #a8641c}
+.lv{margin:.8em .25em 0;padding:.45em .9em;font-size:clamp(12px,2vw,16px);font-weight:700;border-radius:8px;border:2px solid #ffcf6a;background:rgba(0,0,0,.35);color:#ffcf6a;cursor:pointer}
+.lv:disabled{opacity:.35;cursor:default;border-color:#777;color:#999}
+#levelSel{display:flex;flex-wrap:wrap;justify-content:center;max-width:640px}
 .btn:active{transform:translateY(3px);box-shadow:0 2px 0 #a8641c}
 .hidden{display:none!important}
 #touch{position:absolute;inset:0;pointer-events:none}
@@ -41,11 +47,12 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
   <div id="flash"></div>
   <div id="cross"></div>
   <div id="toast"></div>
+  <div id="bossBar" class="hidden"><span>要塞守卫</span><div><i id="bossFill"></i></div></div>
   <div id="hud">
     <span>生命 <b id="hp">100</b></span>
     <span>弹药 <b id="ammo">30</b></span>
     <span>击杀 <b id="kills">0/0</b></span>
-    <span>第 <b id="lvl">1</b> 关</span>
+    <span>第 <b id="lvl">1</b>/<b id="lvlN">5</b> 关</span>
     <span id="keyHud"></span>
   </div>
   <div id="touch" class="hidden">
@@ -56,9 +63,10 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rend
   </div>
   <div id="menu" class="screen">
     <h1>沙暴突击</h1>
-    <p>沙漠古城被失控的机器人占领了。清理敌人，找到绿色的「出口」墙。</p>
+    <p>沙漠古城被失控的机器人占领了。穿过五个区域，打倒要塞守卫，找到绿色的「出口」墙。</p>
     <p class="keys">电脑：WASD 移动 · 鼠标转向 · 左键/空格 开火 · ←→ 也能转向 · E 开门 · M 小地图<br>手机：左半屏摇杆移动 · 右半屏拖动转向 · 右下角开火、开门（建议横屏）<br>铁门撞上去或按开门都能打开，几秒后自动关上；红门、蓝门要先找到同色钥匙卡</p>
     <button class="btn" id="startBtn">开始游戏</button>
+    <div id="levelSel"></div>
   </div>
   <div id="endScreen" class="screen hidden">
     <h1 id="endTitle">关卡完成</h1>
@@ -215,8 +223,24 @@ const FLOOR = {
 const SW = 1024, SH = H / 2;
 function makeSky(theme) {
   const c = document.createElement('canvas'); c.width = SW; c.height = SH; const g = c.getContext('2d');
-  const dusk = theme === 'dusk';
+  const dusk = theme === 'dusk', night = theme === 'night', storm = theme === 'storm';
   const gr = g.createLinearGradient(0, 0, 0, SH);
+  if (night || storm) {
+    if (night) { gr.addColorStop(0, '#05060f'); gr.addColorStop(.7, '#141a36'); gr.addColorStop(1, '#2a2a48'); }
+    else { gr.addColorStop(0, '#7a5a3a'); gr.addColorStop(.6, '#a8835a'); gr.addColorStop(1, '#b28a5c'); }
+    g.fillStyle = gr; g.fillRect(0, 0, SW, SH);
+    if (night) {
+      for (let i = 0; i < 260; i++) { const b = 120 + srand() * 135 | 0; g.fillStyle = `rgba(${b},${b},${b + 20},${.4 + srand() * .6})`; g.fillRect(srand() * SW | 0, srand() * (SH - 20) | 0, 1, 1); }
+      g.fillStyle = 'rgba(220,225,255,.12)'; g.beginPath(); g.arc(700, 28, 22, 0, 7); g.fill();
+      g.fillStyle = '#e9ecff'; g.beginPath(); g.arc(700, 28, 10, 0, 7); g.fill();
+      g.fillStyle = '#141a36'; g.beginPath(); g.arc(705, 25, 9, 0, 7); g.fill();
+    } else {
+      for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(90,60,30,${.1 + srand() * .15})`; g.fillRect(srand() * SW, srand() * SH, 60 + srand() * 200, 2 + srand() * 6); }
+    }
+    const dn = (base, amp, col, k) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, SH); for (let x = 0; x <= SW; x += 4) { const a = x / SW * Math.PI * 2; g.lineTo(x, base - amp * (Math.sin(a * k) * .6 + Math.sin(a * (k * 2 + 1) + 1) * .4)); } g.lineTo(SW, SH); g.fill(); };
+    dn(SH - 12, 8, night ? '#0e1022' : 'rgba(150,110,70,.7)', 4);
+    return new Uint32Array(g.getImageData(0, 0, SW, SH).data.buffer.slice(0));
+  }
   if (dusk) { gr.addColorStop(0, '#2c2050'); gr.addColorStop(.55, '#a8506a'); gr.addColorStop(1, '#e8925a'); }
   else { gr.addColorStop(0, '#3f78bf'); gr.addColorStop(.6, '#a9c3d6'); gr.addColorStop(1, '#e3cfa4'); }
   g.fillStyle = gr; g.fillRect(0, 0, SW, SH);
@@ -249,7 +273,7 @@ function makeSky(theme) {
   [[620, 30], [660, 22], [880, 26]].forEach(([x, h]) => { g.fillRect(x, SH - 8 - h, 10, h); g.beginPath(); g.arc(x + 5, SH - 8 - h, 7, Math.PI, 0); g.fill(); });
   return new Uint32Array(g.getImageData(0, 0, SW, SH).data.buffer.slice(0));
 }
-const SKY = { day: makeSky('day'), dusk: makeSky('dusk') };
+const SKY = { day: makeSky('day'), dusk: makeSky('dusk'), night: makeSky('night'), storm: makeSky('storm') };
 
 let FOG = [205, 172, 122], AMB = [1, 1, 1], curSky = SKY.day, curFloor = FLOOR.sand, now = 0;
 
@@ -315,6 +339,28 @@ function keyCard(col) {
   });
 }
 SPR.keyred = keyCard('#e0302c'); SPR.keyblue = keyCard('#2f6ae0');
+SPR.boss = [0, 1, 2, 3, 4].map(frame => makeTex(g => { // 要塞守卫（原创重型机甲）
+  if (frame === 4) {
+    g.fillStyle = '#2b2b30'; g.fillRect(4, 52, 56, 12);
+    g.fillStyle = '#4a4d55'; g.fillRect(8, 44, 26, 12); g.fillRect(36, 46, 20, 10);
+    g.fillStyle = '#7a1e1e'; g.fillRect(24, 40, 14, 8); g.fillStyle = '#ffb020'; g.fillRect(28, 43, 5, 2);
+    return;
+  }
+  const st = frame === 1 ? 3 : 0;
+  g.fillStyle = '#1d1e22'; g.fillRect(14, 44 + st, 12, 20 - st); g.fillRect(38, 44 + (3 - st), 12, 20 - (3 - st));
+  g.fillStyle = '#3a3c43'; g.fillRect(12, 60, 16, 4); g.fillRect(36, 60, 16, 4);
+  g.fillStyle = '#4a4d55'; g.fillRect(10, 18, 44, 28);
+  g.fillStyle = '#5e626c'; g.fillRect(10, 18, 44, 4); g.fillRect(10, 18, 4, 28);
+  g.fillStyle = '#7a1e1e'; g.fillRect(18, 26, 28, 14);
+  g.fillStyle = '#c23a2a'; g.fillRect(22, 30, 20, 6);
+  g.fillStyle = '#2a2b30'; g.fillRect(20, 4, 24, 16);
+  g.fillStyle = frame === 2 ? '#fff4a0' : '#ffb020'; g.fillRect(23, 9, 7, 4); g.fillRect(34, 9, 7, 4);
+  g.fillStyle = '#33353b'; g.fillRect(0, 20, 12, 12); g.fillRect(52, 20, 12, 12);
+  g.fillStyle = '#18191c'; g.fillRect(2, 30, 8, 18); g.fillRect(54, 30, 8, 18);
+  g.fillStyle = '#e8b417'; for (let x = 12; x < 52; x += 8) g.fillRect(x, 44, 4, 2);
+  if (frame === 2) { [[6, 52], [58, 52]].forEach(([x, y]) => { g.fillStyle = '#fff2a0'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.fillStyle = '#ff9a1f'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); }); }
+  if (frame === 3) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(0, 0, 64, 64); }
+}));
 SPR.lamp = [0, 1, 2].map(f => makeTex(g => { // 火盆
   g.fillStyle = '#6e5a44'; g.fillRect(24, 40, 16, 24); g.fillStyle = '#8a7358'; g.fillRect(26, 40, 4, 24);
   g.fillStyle = '#4e3f30'; g.fillRect(20, 60, 24, 4);
@@ -327,6 +373,7 @@ SPR.lamp = [0, 1, 2].map(f => makeTex(g => { // 火盆
 }));
 
 // ================= 关卡 =================
+// K Boss
 // # 砂岩  B 砖墙  C 木箱  D 铁门  R 红门  U 蓝门  X 出口  r 红钥匙卡  u 蓝钥匙卡
 // P 玩家  e 机器人  d 无人机  h 血包  a 弹药  c 仙人掌  b 油桶
 const LEVELS = [
@@ -379,6 +426,81 @@ const LEVELS = [
 "B.h....R.....d.....U...B",
 "B..a...B..e.....a..B..eB",
 "B.u....B...........B...X",
+"BBBBBBBBBBBBBBBBBBBBBBBB"]},
+{ name: '地下墓穴', map: [
+"BBBBBBBBBBBBBBBBBBBBBBBB",
+"BP..B.....B.....B......B",
+"B...B..e..D..d..D..a...B",
+"B...D.....B.....B......B",
+"B...B.....BBBDBBB..e...B",
+"BBDBB..h..B.....BBBDBBBB",
+"B...BBBDBBB..e..B......B",
+"B.e.B.....B.....D..e...B",
+"B...D..d..BBBDBBB......B",
+"B...B.....B.....BBBBDBBB",
+"BBDBBBBBBBB..u..B......B",
+"B......B...............B",
+"B..e...D..e....e..d....B",
+"B......B..........B.e..B",
+"BBBBBBBBBBBBUBBBBBBBBBBB",
+"B......B.....B.....B...B",
+"B..a...D..e..D..e..D.h.B",
+"B......B.....B.....B...B",
+"BBBDBBBB..d..BBBDBBBBDBB",
+"B......B.....B.........B",
+"B..e...BBBDBBB..e...e..B",
+"B..h...D...........a...B",
+"B......B..e........b...X",
+"BBBBBBBBBBBBBBBBBBBBBBBB"]},
+{ name: '沙暴峡谷', map: [
+"########################",
+"#P.....#..........#....#",
+"#..C...#...e......#.a..#",
+"#..C...D....CC....R....#",
+"#......#....CC..e.#....#",
+"#..e...#..........##D###",
+"###D####..d.......#....#",
+"#.......c...C.....#..e.#",
+"#..h........C..e..R....#",
+"#.......r...C.....#..u.#",
+"#####D#############.e..#",
+"#......#.......#..##R###",
+"#..e...D...e...D.......#",
+"#......#.......#...d...#",
+"#.a....#..CC...#.......#",
+"##D#####..CC...####U####",
+"#......#.......#.......#",
+"#..e...D...d...U...e...#",
+"#......#.......#.......#",
+"#......###D#####..CC...#",
+"#..b...#.......#..CC.h.#",
+"#......#...e...U.......#",
+"#..h...D.......#..e....X",
+"########################"]},
+{ name: '机械要塞', map: [
+"BBBBBBBBBBBBBBBBBBBBBBBB",
+"BP....B.......B........B",
+"B..a..D...e...D...d....B",
+"B.....B.......B........B",
+"BB.D.BBB.D.BBBBB.e.....B",
+"B......B...B...BBBBRBBBB",
+"B..e...B.d.B.e.B.......B",
+"B......D...D...B...h...B",
+"B..r...B...B...B.e...e.B",
+"BBBBBBBBBBBBBBBBB.a...uB",
+"BBBBBBBBBBBBBBBBBBBUBBBB",
+"B......................B",
+"B..CC.....d.......CC...B",
+"B..CC..............CC..B",
+"B.........h....h.......B",
+"B.....##........##.....B",
+"B.....##...a....##.....B",
+"B..d.......K.........d.B",
+"B.....##........##.....B",
+"B.....##..e..e..##.....B",
+"B..CC..............CC..B",
+"B..CC....h....a....CC..B",
+"B......................X",
 "BBBBBBBBBBBBBBBBBBBBBBBB"]}
 ];
 const WALLCH = { '#': 1, 'B': 2, 'C': 3, 'D': 4, 'X': 5, 'R': 6, 'U': 7 };
@@ -388,6 +510,21 @@ Object.assign(LEVELS[0], { theme: 'day', floor: 'sand', amb: [.84, .79, .72], fo
   lamps: [[4, 4], [10, 4], [18, 8], [4, 12], [12, 16], [18, 19], [4, 21], [21, 22], [12, 9], [17, 2]] });
 Object.assign(LEVELS[1], { theme: 'dusk', floor: 'paved', amb: [.5, .38, .46], fog: [130, 78, 84], dust: 110, lampK: 1,
   lamps: [[5, 1], [10, 2], [17, 8], [4, 13], [13, 17], [21, 8], [21, 21], [4, 20], [13, 9], [5, 6], [22, 1], [22, 13], [9, 22], [17, 13]] });
+Object.assign(LEVELS[2], { theme: 'night', floor: 'paved', amb: [.2, .2, .3], fog: [16, 18, 32], dust: 25, lampK: 1.2, fogD: 13, sandRGB: '150,150,190' });
+Object.assign(LEVELS[3], { theme: 'storm', floor: 'sand', amb: [.82, .7, .56], fog: [178, 136, 90], dust: 260, lampK: .5, fogD: 7, sandRGB: '225,185,125' });
+Object.assign(LEVELS[4], { theme: 'night', floor: 'paved', amb: [.3, .27, .36], fog: [28, 24, 40], dust: 50, lampK: 1.1, fogD: 15, sandRGB: '160,150,190' });
+// 没手动指定火盆位置的关卡：每 5x5 区域放一个靠墙的火盆
+for (const L of LEVELS) if (!L.lamps) {
+  L.lamps = [];
+  for (let by = 1; by < L.map.length - 1; by += 5) for (let bx = 1; bx < L.map[0].length - 1; bx += 5) {
+    let done = false;
+    for (let y = by; y < by + 5 && !done; y++) for (let x = bx; x < bx + 5 && !done; x++) {
+      if (L.map[y] === undefined || L.map[y][x] !== '.') continue;
+      const nb = [L.map[y - 1][x], L.map[y + 1][x], L.map[y][x - 1], L.map[y][x + 1]];
+      if (nb.some(c => '#BC'.includes(c)) && !nb.some(c => 'DRUX'.includes(c))) { L.lamps.push([x, y]); done = true; }
+    }
+  }
+}
 
 let booms = [], doors = new Map();
 let map, MW, MH, ents, P, levelIdx = 0, totalEnemies = 0, kills = 0, levelTime = 0;
@@ -397,7 +534,7 @@ function loadLevel(i, keepStats) {
   const L = LEVELS[i];
   MH = L.map.length; MW = L.map[0].length;
   map = []; ents = []; doors = new Map();
-  const hp = keepStats && P ? P.hp : 100, ammo = keepStats && P ? P.ammo : 30;
+  const hp = keepStats && P ? P.hp : 100, ammo = keepStats && P ? Math.max(P.ammo, 20) : 30 + i * 10;
   for (let y = 0; y < MH; y++) {
     map.push([]);
     for (let x = 0; x < MW; x++) {
@@ -406,6 +543,7 @@ function loadLevel(i, keepStats) {
       const cx = x + .5, cy = y + .5;
       if (ch === 'P') P = { x: cx, y: cy, a: 0, hp, ammo, cd: 0, kick: 0, bob: 0, flashT: 0, keys: {} };
       if (ch === 'e') ents.push({ kind: 'robot', x: cx, y: cy, hp: 60, speed: 1.3, cd: rand(1, 2), alert: false, fireT: 0, hurtT: 0, anim: 0, dead: false, enemy: true });
+      if (ch === 'K') ents.push({ kind: 'boss', boss: true, x: cx, y: cy, hp: 700, maxHp: 700, speed: .9, scale: 1.45, cd: 2, burst: 0, alert: false, fireT: 0, hurtT: 0, anim: 0, dead: false, enemy: true });
       if (ch === 'd') ents.push({ kind: 'drone', x: cx, y: cy, hp: 35, speed: 2.2, cd: rand(.8, 1.6), alert: false, fireT: 0, hurtT: 0, anim: 0, dead: false, enemy: true });
       if (ch === 'h') ents.push({ kind: 'health', x: cx, y: cy, scale: .45 });
       if (ch === 'a') ents.push({ kind: 'ammo', x: cx, y: cy, scale: .45 });
@@ -427,7 +565,7 @@ function loadLevel(i, keepStats) {
   totalEnemies = ents.filter(e => e.enemy).length; kills = 0; levelTime = 0;
   levelIdx = i;
   for (const [lx, ly] of L.lamps) ents.push({ kind: 'lamp', x: lx + .5, y: ly + .5, scale: .75, emissive: true });
-  FOG = L.fog; AMB = L.amb; LAMPK = L.lampK; curSky = SKY[L.theme]; curFloor = FLOOR[L.floor];
+  FOG = L.fog; AMB = L.amb; LAMPK = L.lampK; FOGD = L.fogD || 16; SANDRGB = L.sandRGB || '235,205,150'; curSky = SKY[L.theme]; curFloor = FLOOR[L.floor];
   buildLight(L.lamps.map(([x, y]) => [x + .5, y + .5]));
   parts = []; dyn = []; booms = []; resetSand(L.dust);
   toast(`第 ${i + 1} 关 · ${L.name}`);
@@ -469,7 +607,7 @@ function useAhead() {
   for (const k of [.6, 1.1, 1.6]) {
     const x = P.x + Math.cos(P.a) * k, y = P.y + Math.sin(P.a) * k, t = tile(x, y);
     if (isDoor(t)) { openDoor(doorAt(x, y), true); return; }
-    if (t === 5) { levelDone(); return; }
+    if (t === 5) { tryExit(); return; }
     if (t) break;
   }
 }
@@ -513,7 +651,10 @@ function flash(color, a) { const f = $('flash'); f.style.transition = 'none'; f.
 function updateHUD() {
   $('hp').textContent = Math.max(0, Math.ceil(P.hp)); $('hp').className = P.hp <= 30 ? 'low' : '';
   $('ammo').textContent = P.ammo; $('ammo').className = P.ammo <= 5 ? 'low' : '';
-  $('kills').textContent = `${kills}/${totalEnemies}`; $('lvl').textContent = levelIdx + 1;
+  $('kills').textContent = `${kills}/${totalEnemies}`; $('lvl').textContent = levelIdx + 1; $('lvlN').textContent = LEVELS.length;
+  const bs = ents.find(e => e.boss);
+  $('bossBar').classList.toggle('hidden', !bs || bs.dead || !bs.alert);
+  if (bs) $('bossFill').style.width = Math.max(0, bs.hp / bs.maxHp * 100) + '%';
   $('keyHud').innerHTML = (P.keys.red ? '<b style="color:#ff5a55">红卡</b> ' : '') + (P.keys.blue ? '<b style="color:#6f9dff">蓝卡</b>' : '');
 }
 
@@ -584,7 +725,7 @@ function tryMove(o, nx, ny, isPlayer) {
       const tx = (x + ox) | 0, ty = (y + oy) | 0, t = tile(tx, ty);
       if (!t) continue;
       if (isDoor(t)) { const d = doorAt(tx, ty); if (d.open >= .9) continue; openDoor(d, isPlayer); return false; }
-      if (t === 5 && isPlayer) { levelDone(); return false; }
+      if (t === 5 && isPlayer) { tryExit(); return false; }
       return false;
     }
     return true;
@@ -612,7 +753,7 @@ function shoot() {
     const sx = e.x - P.x, sy = e.y - P.y;
     const tx = inv * (c.dy * sx - c.dx * sy), ty = inv * (-c.py * sx + c.px * sy);
     if (ty <= .1) continue;
-    const scrX = (W / 2) * (1 + tx / ty), half = Math.abs(H / ty) * .3;
+    const scrX = (W / 2) * (1 + tx / ty), half = Math.abs(H / ty) * .3 * (e.scale || 1);
     if (Math.abs(scrX - W / 2) < half && ty < bestD) { best = e; bestD = ty; }
   }
   // 枪声惊动附近敌人
@@ -623,12 +764,17 @@ function shoot() {
     spawn(10, hx, hy, .45, FX.spark); spawn(4, hx, hy, .45, FX.dust);
   }
   if (best) {
-    spawn(8, best.x, best.y, best.kind === 'drone' ? .75 : .5, FX.spark); spawn(6, best.x, best.y, .5, FX.oil);
+    const hz = best.kind === 'drone' ? .75 : best.boss ? .8 : .5;
+    spawn(8, best.x, best.y, hz, FX.spark); spawn(6, best.x, best.y, .5, FX.oil);
     const dmg = Math.max(12, 34 - bestD * 1.5) + rand(0, 10);
-    best.hp -= dmg; best.hurtT = .12; best.alert = true; SND.hit();
+    best.hp -= dmg * (best.boss ? .8 : 1); best.hurtT = .12; best.alert = true; SND.hit();
     if (best.hp <= 0) {
       best.dead = true; kills++; SND.die(); best.smokeT = 5;
       const z = best.kind === 'drone' ? .7 : .45;
+      if (best.boss) {
+        for (let k = 0; k < 6; k++) setTimeout(() => { spawn(30, best.x + rand(-.6, .6), best.y + rand(-.6, .6), rand(.3, 1.1), FX.fire); booms.push({ x: best.x, y: best.y, t: .4 }); SND.die(); }, k * 220);
+        toast('要塞守卫被摧毁！出口已解锁');
+      }
       spawn(30, best.x, best.y, z, FX.fire); spawn(18, best.x, best.y, z, FX.debris); spawn(8, best.x, best.y, z, FX.smoke);
       booms.push({ x: best.x, y: best.y, t: .35 });
       if (kills === totalEnemies) toast('敌人已全部清除！去找出口');
@@ -695,19 +841,20 @@ function update(dt) {
     e.fireT -= dt; e.hurtT -= dt; e.cd -= dt;
     const ex = P.x - e.x, ey = P.y - e.y, d = Math.hypot(ex, ey);
     const see = d < 14 && los(e.x, e.y, P.x, P.y);
-    if (see && d < 10) e.alert = true;
+    if (see && d < 10 && !e.alert) { e.alert = true; if (e.boss) { updateHUD(); toast('要塞守卫启动了！'); } }
     if (!e.alert) continue;
-    const wantClose = e.kind === 'drone' ? 1.4 : (see ? 3.5 : 1.2);
+    const wantClose = e.kind === 'drone' ? 1.4 : e.boss ? (see ? 5 : 1.5) : (see ? 3.5 : 1.2);
     if (d > wantClose && e.hurtT <= 0) {
       tryMove(e, e.x + ex / d * e.speed * dt, e.y + ey / d * e.speed * dt, false);
       e.anim += dt * 6;
     }
     if (see && e.cd <= 0 && d < 12) {
       e.fireT = .18; e.cd = e.kind === 'drone' ? rand(.7, 1.3) : rand(1.1, 2);
+      if (e.boss) { if (e.burst > 0) { e.burst--; e.cd = .2; } else { e.burst = 3; e.cd = rand(1.3, 2); } }
       SND.enemyShot();
       const acc = Math.max(.15, .85 - d * .06);
       if (Math.random() < acc) {
-        P.hp -= e.kind === 'drone' ? rand(4, 8) : rand(7, 14);
+        P.hp -= e.kind === 'drone' ? rand(4, 8) : e.boss ? rand(6, 11) : rand(7, 14);
         SND.hurt(); flash('rgba(255,0,0,.45)', 1); updateHUD();
         if (P.hp <= 0) return gameOver();
       }
@@ -749,7 +896,7 @@ function lampAt(x, y) {
   const i = y0 * LMW + x0;
   return (LM[i] * (1 - tx) + LM[i + 1] * tx) * (1 - ty) + (LM[i + LMW] * (1 - tx) + LM[i + LMW + 1] * tx) * ty;
 }
-let dyn = [], flick = 1, LAMPK = 1;
+let dyn = [], flick = 1, LAMPK = 1, FOGD = 16, SANDRGB = '235,205,150';
 function dynAt(x, y) {
   let v = 0;
   for (const d of dyn) { const dd = Math.hypot(x - d.x, y - d.y); if (dd < d.r) v += d.i * (1 - dd / d.r) ** 2; }
@@ -816,7 +963,7 @@ function render() {
     const rowD = (H * .5) / (y - H / 2 + .5);
     const stX = rowD * (rdx1 - rdx0) / W, stY = rowD * (rdy1 - rdy0) / W;
     let fx = P.x + rowD * rdx0, fy = P.y + rowD * rdy0;
-    const fog = Math.min(.9, rowD / 16);
+    const fog = Math.min(.9, rowD / FOGD);
     let o = y * W;
     for (let x = 0; x < W; x++, fx += stX, fy += stY, o++) {
       const t = curFloor[((fy * 64) & 63) * 64 + ((fx * 64) & 63)];
@@ -855,7 +1002,7 @@ function render() {
     if (side === 1 && rdy > 0) tx = WT - 1 - tx;
     if (dDist >= 0) tx = Math.min(WT - 1, dWx * WT | 0);
     const tex = wallVariant(hit || 1, mx, my);
-    const sk = side ? .78 : 1, fog = Math.min(.88, perp / 16);
+    const sk = side ? .78 : 1, fog = Math.min(.88, perp / FOGD);
     const bk = perp - .03; lightRGB(P.x + rdx * bk, P.y + rdy * bk);
     const glow = hit === 5 ? 1.4 : 1;
     const mr = LC[0] * sk * glow, mg = LC[1] * sk * glow, mb = LC[2] * sk * glow;
@@ -883,7 +1030,7 @@ function render() {
   }
   list.sort((a, b) => b.ty - a.ty);
   for (const it of list) {
-    const { tx, ty } = it, scrX = (W / 2) * (1 + tx / ty), full = Math.abs(H / ty), fog = Math.min(.88, ty / 16);
+    const { tx, ty } = it, scrX = (W / 2) * (1 + tx / ty), full = Math.abs(H / ty), fog = Math.min(.88, ty / FOGD);
     if (it.p) {
       const p = it.p, sz = Math.max(1, p.size * full), cy = H / 2 + (.5 - p.z) * full;
       const xa = Math.max(0, scrX - sz / 2 | 0), xb = Math.min(W, scrX + sz / 2 + 1 | 0);
@@ -928,7 +1075,7 @@ function render() {
   }
   ctx.putImageData(img, 0, 0);
   // 飘沙
-  for (const s of sand) { ctx.fillStyle = `rgba(235,205,150,${s.a})`; ctx.fillRect(s.x, s.y, s.l, 1); }
+  for (const s of sand) { ctx.fillStyle = `rgba(${SANDRGB},${s.a})`; ctx.fillRect(s.x, s.y, s.l, 1); }
   drawGun();
   if (showMap) drawMiniMap();
 }
@@ -992,12 +1139,19 @@ function showEnd(title, text, btn, action) {
   $('endTitle').textContent = title; $('endText').innerHTML = text; $('endBtn').textContent = btn;
   $('endScreen').classList.remove('hidden'); $('touch').classList.add('hidden'); endAction = action;
 }
+let exitMsgT = 0;
+function tryExit() {
+  const boss = ents.find(e => e.boss && !e.dead);
+  if (boss) { if (now - exitMsgT > 1.5) { toast('出口被封锁，先打倒要塞守卫！'); SND.locked(); exitMsgT = now; } return; }
+  levelDone();
+}
 function levelDone() {
   if (!running) return;
   SND.win();
+  saveUnlock(levelIdx + 2);
   const t = levelTime | 0, stats = `用时 ${Math.floor(t / 60)}分${t % 60}秒 · 击杀 ${kills}/${totalEnemies}`;
   if (levelIdx + 1 < LEVELS.length) showEnd('关卡完成！', stats + '<br>生命和弹药会带到下一关', '下一关', () => loadLevel(levelIdx + 1, true));
-  else showEnd('全部通关！', stats + '<br>沙漠古城恢复了平静。', '再玩一次', () => loadLevel(0, false));
+  else showEnd('全部通关！', stats + '<br>要塞守卫倒下了，沙漠古城恢复了平静。', '再玩一次', () => { P = null; loadLevel(0, false); });
 }
 function gameOver() {
   P.hp = 0; updateHUD();
@@ -1009,7 +1163,15 @@ function begin() {
   if (isTouch) $('touch').classList.remove('hidden');
   else if (cv.requestPointerLock) cv.requestPointerLock();
 }
-$('startBtn').onclick = begin;
+let unlocked = 1;
+try { unlocked = Math.max(1, Math.min(LEVELS.length, +localStorage.getItem('sandstorm_unlocked') || 1)); } catch (e) { }
+function saveUnlock(n) { unlocked = Math.max(unlocked, Math.min(LEVELS.length, n)); try { localStorage.setItem('sandstorm_unlocked', unlocked); } catch (e) { } renderLevelSel(); }
+function renderLevelSel() {
+  $('levelSel').innerHTML = LEVELS.map((L, i) => `<button class="lv" data-i="${i}" ${i < unlocked ? '' : 'disabled'}>${i + 1}. ${i < unlocked ? L.name : '未解锁'}</button>`).join('');
+  $('levelSel').querySelectorAll('.lv').forEach(b => b.onclick = () => { P = null; loadLevel(+b.dataset.i, false); begin(); });
+}
+renderLevelSel();
+$('startBtn').onclick = () => { if (levelIdx !== 0 || levelTime > 0) { P = null; loadLevel(0, false); } begin(); };
 $('endBtn').onclick = () => { endAction && endAction(); begin(); };
 
 let last = performance.now();
